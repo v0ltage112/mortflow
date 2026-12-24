@@ -10,14 +10,14 @@ The code is decoupled from where its data and outputs live. Clone the repo anywh
 
 ## ✨ Highlights
 
-- **Daily engine** – realistic payment timing, rate blocks, overpayments, and one-off lump sums are simulated from `inputs.yaml` + `actuals.csv`.
+- **Daily engine** – realistic payment timing, date-based rate contracts, overpayments, and one-off lump sums are simulated from `inputs.yaml` + `actuals.csv`.
 - **Multi-property toggles** – each property declares a *kind* (investment, primary residence, owned-outright) and mortgage / tax / valuation switch independently; an owned-outright property runs a no-mortgage valuation-only path.
 - **Bank reconciliation** – running balance comparison, portal snapshots, and tolerances are tracked so the model stays aligned with the bank feed.
 - **Tax reporting** – tenancy metadata and occupancy windows drive the Form 11 `TaxYear`, `TaxAudit`, and `TenancyLog` sheets when tax is enabled.
 - **Valuation & LTV analytics** – valuation blocks and growth assumptions drive the monthly `property_value`, `ltv_model_eom` and `ltv_bank_eom` columns, and the portfolio rollup's `property_value`, `native_value` and `ltv`.
 - **Portfolio + baseline tooling** – the portfolio runner auto-discovers every enabled property from `portfolio.yaml` (adding one is a config change, no code edit), produces a formatted summary workbook, and pre-computes "strict" contractual baselines for reconciliations.
 - **Currency-aware rollup** – each property carries its own currency and `native_value`; the portfolio summary reports a per-currency total (`portfolio_totals_by_currency.csv` and a matching workbook sheet) and never sums a non-euro property into the euro aggregate.
-- **Portable paths** – data and output locations are resolved from config (CLI flag, environment variable, or `paths.local.yaml`), so the code and your private data can live in separate places on any machine.
+- **Portable paths** – data and output locations are resolved from config (CLI flag, environment variable, `paths.local.yaml`, or the gitignored `data/` folder), and `python -m tools.setup_local` writes the local config for you, so the code and your private data can live in separate places on any machine.
 
 ---
 
@@ -34,8 +34,10 @@ mortflow/
 │   ├── property_b/             # Sample residence (primary): mortgage on, tax off (disabled by default)
 │   │   ├── actuals.sample.csv
 │   │   └── inputs.sample.yaml
-│   └── property_c/             # Sample owned-outright property: valuation-only, no mortgage (disabled by default)
-│       └── inputs.sample.yaml
+│   ├── property_c/             # Sample owned-outright property: valuation-only, no mortgage (disabled by default)
+│   │   └── inputs.sample.yaml
+│   └── lenders/                # Sample lender profile (committed, illustrative)
+│       └── sample_lender.yaml
 ├── data/                       # Your real data (gitignored; the default data folder when it holds portfolio.yaml)
 ├── docs/                       # Technical docs (incl. local_data.md: using your own data)
 ├── src/
@@ -56,6 +58,7 @@ mortflow/
 │   ├── paths.py                # Data/output path resolver (config layer)
 │   └── tax.py                  # Tenancy loader + Form 11 logic
 ├── tools/
+│   ├── _resolve.py             # Tiny shim: prints the resolved data/out folder for the .bat files
 │   ├── baseline.py             # Baseline builder (portfolio or single)
 │   ├── portfolio.py            # Portfolio runner + summary formatter
 │   ├── rebaseline_golden.py    # Re-captures the locked golden fixtures (dry run by default)
@@ -198,7 +201,7 @@ The runner discovers properties from `portfolio.yaml` alone, so enabling, disabl
 
 ### Baseline builder
 
-Baselines strip user overlays (recurring overpays, lump sums, merge-extra behaviour) so you can reconcile pure contractual schedules with bank data:
+Baselines strip user overlays (recurring overpays, lump sums, merge-extra behaviour) so you can reconcile pure contractual schedules with bank data. A baseline uses the same lender profile as a normal run (the overpayment-cap allowance and the projected payment-date convention):
 
 ```bash
 python -m tools.baseline --portfolio data/portfolio.yaml --out out/baseline --strict-baseline
@@ -210,11 +213,12 @@ For ad-hoc runs you can also call `tools.baseline` with `--inputs`/`--actuals`. 
 
 ## 🛠️ Configuration & data
 
-- **`inputs.yaml`** – drawdown details, rate blocks, bank settings, valuation assumptions, and modelling windows. Tax settings live under the `tax:` block.
+- **`inputs.yaml`** – drawdown details, the date-based `contracts` (rate agreements), bank settings, valuation assumptions, and modelling windows; the `meta:` block carries the property kind and module toggles. Tax settings live under the `tax:` block.
 - **`actuals.csv`** – chronological bank transactions: drawdown, scheduled repayments, extras, and posted interest.
 - **`tenancy.local.yaml`** – private tenancy metadata (rent, occupancy, RTB registration). Keep the file beside each property; it is gitignored and never committed.
+- **`lenders/sample_lender.yaml`** (sample) / **`lenders/<lender>.local.yaml`** (private) – the per-lender rulebook: overpayment-cap rule, breakage formula reference, payment-date convention and day-count. See `docs/lender_profile.md`.
 - **`portfolio.yaml`** – list of properties with pointers to inputs and actuals. Toggle `enabled: true/false` to control portfolio inclusion, or add metadata (e.g. `property_kind`, `tax_enabled`) for reporting.
-- **`paths.local.yaml`** – gitignored per-machine override of the data and output directories (`data_dir`, `out_dir`). Copy from `paths.sample.yaml`.
+- **`paths.local.yaml`** – gitignored per-machine data and output locations (`data_dir`, `out_dir`). Write it with `python -m tools.setup_local`, or copy `paths.sample.yaml` and edit it.
 
 See `data_sample/` for the expected format and schema of each file type.
 
@@ -252,7 +256,7 @@ Occupancy is derived from `tenancy.local.yaml` (days let vs available) and is co
 Include an `rpz:` block per tenancy with historical rent and HICP data. The module stores the details today and will feed future rent projections.
 
 **What about owner-occupied periods?**
-Remove those months from the tenancy file or configure `deductible_window` ranges in `inputs.yaml` so tax only applies when the property was let or available for letting under section 97(2J) TCA 1997.
+The occupancy ratio comes from the tenancy dates (days let, plus gaps between tenancies when `policy.gaps_count_as_available` is true), so an owner-occupied period is simply a period no tenancy covers. `tax.deductible_percentage_by_year` then scales the deductible share for a year (see `src/tax.py` and the `tax:` block of `data_sample/property_a/inputs.sample.yaml`).
 
 ---
 
@@ -270,6 +274,8 @@ Remove those months from the tenancy file or configure `deductible_window` range
 | v2.1.0 | 2026-07-16 | Activation of all three properties on real data + portfolio manifest refactor. Somerton (Property B, primary residence: mortgage on, tax off) and Paragon (Property C, owned-outright: valuation-only, PKR) join Gandon (Property A, investment), all on the date-based contract schema from v2.0.0. tools/portfolio.py becomes a thin orchestrator that auto-discovers enabled properties from portfolio.yaml, so adding or toggling a property is a config-only change with no code edit. The rollup is now currency-aware: every property carries a currency and native_value, a new portfolio_totals_by_currency.csv plus a matching workbook sheet report value per currency, and a non-euro property is never summed into the euro aggregate (Paragon shows on its own PKR row). Valuation-only inputs settle on canonical base_value + base_date (value / start kept as aliases) with an optional reference-only cost_basis_value / cost_basis_note. Engine maths byte-identical to v2.0.0: only data activation, the runner, and the rollup columns changed; golden masters re-baselined across A, B, and C in one consistent pass. Tests: 168 passed, 4 skipped. Rollback v2.0.0. |
 | v2.2.0 | 2026-07-17 | Overpayment cap (compute and flag). The BOI voluntary-overpayment allowance is now computed in real euros per property (max(10% of the monthly instalment, EUR 65 floor), resolved from the effective-dated lender profile) and emitted as the additive `overpayment_cap_allowance_eur` monthly column. Three further additive columns report the per-payment headroom, an ok / approaching / breached flag (amber trip point at 90% of the allowance, a single named constant), and a context-only lifetime cumulative. The allowance, headroom, and flag are surfaced on the per-property Summary sheet and the portfolio rollup. Engine maths byte-identical to v2.1.0: only additive columns and presentation rows changed; golden masters re-baselined once for the new column set. Tests: 171 passed, 4 skipped. Rollback v2.1.0. |
 
+
+**Since v2.2.0 (on `main`, unreleased):** `python -m tools.setup_local` plus `docs/local_data.md` and the gitignored `data/` default; baseline runs now apply the lender profile (five baseline fixtures re-baselined, `tools/rebaseline_golden.py` added); test discovery pinned to `data_sample/`; ruff config and a GitHub Actions workflow; refreshed stale doc status. Rollback reference remains `v2.2.0`.
 
 ---
 
