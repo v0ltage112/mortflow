@@ -88,7 +88,7 @@ from .helpers import (
     ym_int,
 )
 from .schema import Inputs, overpayment_cap_for_contract
-from .valuation import property_value_on
+from .valuation import effective_value_blocks, property_value_on
 from .monthly import (
     rate_lookup_for,
     derive_modelling_end,
@@ -102,23 +102,56 @@ from .reconcile import build_reconcile
 # Engine (daily simulation)
 # =====================================================================
 
+class _ContractIndex:
+    """Precomputed contract lookup for the daily walk and the payment helper.
+
+    Finance note: contracts are time-ordered (sorted by start_date in the
+    loader), so the contract in force in a model month is the last one whose
+    start month has been reached by that month. This object settles each
+    contract's model month once per run so the question can be asked on every
+    payment day without re-measuring dates.
+
+    Technical note: replaces the per-call ``month_index`` walk over the contract
+    list and the per-call rebuild of the contract start-month set. ``for_month``
+    reproduces the original scan exactly; a loan with no contracts answers None,
+    which is the signal to use the rate_blocks fallback.
+    """
+
+    __slots__ = ("_start_months", "_contracts", "start_months", "has_contracts")
+
+    def __init__(self, inputs: Inputs):
+        drawdown = inputs.drawdown_date
+        pairs = [(month_index(drawdown, c.start_date), c) for c in (inputs.contracts or [])]
+        self._start_months = tuple(month for month, _ in pairs)
+        self._contracts = tuple(contract for _, contract in pairs)
+        # The 1-based model months on which a contract starts. A start after the
+        # first is a refix, where a RecalculatePayment loan recomputes its
+        # instalment over the remaining term.
+        self.start_months = frozenset(self._start_months)
+        self.has_contracts = bool(self._contracts)
+
+    def for_month(self, mnum: int) -> Optional[object]:
+        """Return the contract in effect for a 1-based model month, or None."""
+        if not self.has_contracts:
+            return None
+        chosen = self._contracts[0]
+        for start_month, contract in zip(self._start_months, self._contracts):
+            if start_month <= mnum:
+                chosen = contract
+            else:
+                break
+        return chosen
+
+
 def _contract_for_month(inputs: Inputs, mnum: int) -> Optional[object]:
     """Return the contract in effect for a 1-based model month, or None.
 
-    Finance note: contracts are time-ordered (sorted by start_date in the
-    loader), so the contract in force is the last one whose start month has been
-    reached by this model month. Returns None when the loan carries no contracts
-    (a legacy file), which is the signal to use the rate_blocks fallback.
+    Finance note: returns the contract in force in this model month, or None
+    when the loan carries no contracts (a legacy file), which is the signal to
+    use the rate_blocks fallback. Builds a one-off index; the daily loop reuses
+    a single ``_ContractIndex`` instead of calling this per month.
     """
-    if not inputs.contracts:
-        return None
-    chosen = inputs.contracts[0]
-    for c in inputs.contracts:
-        if month_index(inputs.drawdown_date, c.start_date) <= mnum:
-            chosen = c
-        else:
-            break
-    return chosen
+    return _ContractIndex(inputs).for_month(mnum)
 
 
 def _contract_start_months(inputs: Inputs) -> set:
@@ -126,13 +159,19 @@ def _contract_start_months(inputs: Inputs) -> set:
 
     Finance note: a contract start after the first is a refix, the point at
     which a RecalculatePayment loan recomputes its instalment over the remaining
-    term. This mirrors the retired \"is this a rate-block start month?\" test.
+    term. This mirrors the retired "is this a rate-block start month?" test.
     """
-    return {month_index(inputs.drawdown_date, c.start_date) for c in inputs.contracts}
+    return set(_ContractIndex(inputs).start_months)
 
 
 def payment_for_month(
-    inputs: Inputs, mnum: int, annual_rate: float, balance: float, months: pd.DataFrame, last_known_payment_base: float
+    inputs: Inputs,
+    mnum: int,
+    annual_rate: float,
+    balance: float,
+    months: pd.DataFrame,
+    last_known_payment_base: float,
+    contract_index: Optional[_ContractIndex] = None,
 ) -> float:
     """Return the scheduled payment for a model month when none is provided.
 
@@ -154,21 +193,23 @@ def payment_for_month(
     * Otherwise the last known *base* payment (excluding recurring extras) is
       carried forward.
 
-    Phase 10 / S2: a file with no contracts falls back to the original
-    month-number rate-block logic, so the still-legacy samples are unchanged.
+    A file with no contracts falls back to the original month-number rate-block
+    logic, so the still-legacy samples are unchanged. ``contract_index`` lets the
+    daily loop pass its own precomputed lookup; omitted, one is built here.
     """
     if mnum == month_index(inputs.drawdown_date, inputs.first_payment_date):
         return inputs.known_first_payment
 
     if inputs.contracts:
-        contract = _contract_for_month(inputs, mnum)
+        index = contract_index if contract_index is not None else _ContractIndex(inputs)
+        contract = index.for_month(mnum)
         # A contract that states an instalment pins the payment for its months.
         if contract is not None and contract.instalment is not None:
             return contract.instalment
         # No stated instalment: recompute the PMT at a refix (a new contract
         # boundary) under RecalculatePayment, exactly as the legacy rate-block
         # refix did; otherwise carry the last base payment forward.
-        if inputs.strategy_at_refix == "RecalculatePayment" and mnum in _contract_start_months(inputs):
+        if inputs.strategy_at_refix == "RecalculatePayment" and mnum in index.start_months:
             remaining = max(0, inputs.total_term_months - (mnum - 1))
             return pmt(annual_rate / 12.0, remaining, balance)
         return last_known_payment_base
@@ -354,6 +395,9 @@ def _simulate_daily(inputs: Inputs, actuals: pd.DataFrame) -> DailyRunResult:
     months["has_actual_payment"] = months["actual_payment_total"] > 0
     month_ctx = _build_month_context(months)
 
+    # Contract lookup settled once for the run (model months from drawdown).
+    contracts = _ContractIndex(inputs)
+
     # One-off lump-sum overpayments keyed by exact date for O(1) lookups.
     lumps_by_date = {ensure_date(x["date"]): float(x["amount"]) for x in inputs.lump_sums} if inputs.lump_sums else {}
 
@@ -448,7 +492,9 @@ def _simulate_daily(inputs: Inputs, actuals: pd.DataFrame) -> DailyRunResult:
 
         elif is_payment_day:
             # SCHEDULED month: compute base PMT (no bank line).
-            base_sched = payment_for_month(inputs, mnum, annual, balance, months, last_known_payment_base)
+            base_sched = payment_for_month(
+                inputs, mnum, annual, balance, months, last_known_payment_base, contract_index=contracts
+            )
             if scheduled_merge_extras and recurring_amt > 0.0:
                 payment_today = base_sched + recurring_amt
                 extra_today = 0.0
@@ -473,7 +519,7 @@ def _simulate_daily(inputs: Inputs, actuals: pd.DataFrame) -> DailyRunResult:
         # the balance, the debit applied, the carried-forward base, or the
         # interest posting, so no existing monthly figure moves.
         if is_payment_day:
-            contract = _contract_for_month(inputs, mnum)
+            contract = contracts.for_month(mnum)
             if contract is not None and contract.instalment is not None:
                 contractual_today = contract.instalment    # agreed contract instalment
             else:
@@ -488,7 +534,7 @@ def _simulate_daily(inputs: Inputs, actuals: pd.DataFrame) -> DailyRunResult:
                     # using the same pre-debit balance and rate the scheduled
                     # path uses.
                     contractual_today = payment_for_month(
-                        inputs, mnum, annual, balance, months, last_known_payment_base
+                        inputs, mnum, annual, balance, months, last_known_payment_base, contract_index=contracts
                     )
             month_contractual[ym] = round(contractual_today, 2)
 
@@ -504,8 +550,8 @@ def _simulate_daily(inputs: Inputs, actuals: pd.DataFrame) -> DailyRunResult:
         # (no profile, no stated instalment, or no cap rule) is preserved as-is
         # so \"unknown\" stays distinct from \"no headroom\".
         if is_payment_day:
-            cap_contract = _contract_for_month(inputs, mnum)
-            allowance = overpayment_cap_for_contract(inputs.profile, cap_contract)
+            # Reuses the contract resolved for this payment day just above.
+            allowance = overpayment_cap_for_contract(inputs.profile, contract)
             month_cap_allowance[ym] = None if allowance is None else round(allowance, 2)
 
         # Logic to calculate potential interest posting amount
@@ -668,10 +714,22 @@ def run_engine(inputs: Inputs, actuals: pd.DataFrame) -> Tuple[pd.DataFrame, pd.
     else:
         events_df = pd.DataFrame(columns=["date", "kind", "amount", "balance"])
 
+    # The property value curve is settled at most once per run and reused for
+    # every event date and every month (it used to be rebuilt for each row).
+    value_blocks = None
+    try:
+        value_blocks = effective_value_blocks(inputs)
+    except Exception:
+        # Leave it unset: property_value_on then builds per call, and the
+        # guards below turn any failure into the same blank columns as before.
+        value_blocks = None
+
     # Per-event property value & LTV after each event
     if not events_df.empty:
         try:
-            events_df["property_value"] = events_df["date"].apply(lambda d: property_value_on(inputs, ensure_date(d)))
+            events_df["property_value"] = events_df["date"].apply(
+                lambda d: property_value_on(inputs, ensure_date(d), value_blocks)
+            )
             events_df["ltv_after_event"] = events_df["balance"] / events_df["property_value"]
         except Exception:
             events_df["property_value"] = np.nan
@@ -701,7 +759,7 @@ def run_engine(inputs: Inputs, actuals: pd.DataFrame) -> Tuple[pd.DataFrame, pd.
     # Property value (at EOM) and LTVs ----------------------------------------
     try:
         monthly["property_value"] = monthly["month_start"].apply(
-            lambda ms: property_value_on(inputs, eom(ensure_date(ms)))
+            lambda ms: property_value_on(inputs, eom(ensure_date(ms)), value_blocks)
         )
         if "model_eom_balance" in monthly.columns:
             monthly["ltv_model_eom"] = monthly["model_eom_balance"] / monthly["property_value"]

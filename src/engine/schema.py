@@ -94,7 +94,7 @@ import sys
 from dataclasses import dataclass, field, replace
 from datetime import date, timedelta
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Tuple
 
 import numpy as np
 import pandas as pd
@@ -927,6 +927,33 @@ def _resolve_loan_v2(loan: dict, contracts: List[Contract], meta: PropertyMeta) 
     )
 
 
+def read_inputs_raw(path: Path) -> dict:
+    """Read the inputs YAML exactly as the loader does, without parsing it.
+
+    Finance note: the CLI, the valuation-only path and the portfolio rollup all
+    need a few raw settings (portal snapshots, tax switches, the valuation
+    block) alongside the parsed Inputs. Reading them here with the same strict,
+    duplicate-key-checking loader means one file is read once per run and the
+    raw view can never disagree with the parsed one.
+    """
+    return _load_yaml_strict(path)
+
+
+def load_inputs_with_raw(path: Path, lenders_dir: Optional[Path] = None) -> Tuple[Inputs, dict]:
+    """Parse inputs.yaml and return both the Inputs and the raw mapping.
+
+    Finance note: the parsed result is identical to ``load_inputs``; the raw
+    mapping comes along for free so a caller that also needs the portal
+    snapshots or the tax switches does not have to open and parse the file a
+    second time.
+
+    Technical note: one strict parse feeds both halves, so the raw mapping is
+    exactly what the Inputs were built from.
+    """
+    raw = _load_yaml_strict(path)
+    return _build_inputs(raw, path, lenders_dir), raw
+
+
 def load_inputs(path: Path, lenders_dir: Optional[Path] = None) -> Inputs:
     """Parse the YAML modelling configuration into an :class:`Inputs` object.
 
@@ -945,7 +972,18 @@ def load_inputs(path: Path, lenders_dir: Optional[Path] = None) -> Inputs:
     # Strict parse: a repeated top-level block (for example two 'tax:' sections)
     # is now an error rather than a silent last-wins.
     raw = _load_yaml_strict(path)
+    return _build_inputs(raw, path, lenders_dir)
 
+
+def _build_inputs(raw: dict, path: Path, lenders_dir: Optional[Path] = None) -> Inputs:
+    """Build :class:`Inputs` from an already-parsed inputs mapping.
+
+    Finance note: every validation and normalisation the loader performs happens
+    here - the property kind and its module toggles, the loan facts, the rate
+    path, the output switches, the payment-holiday windows, and the lender
+    profile - so this is where the assumptions behind every final number are
+    locked in.
+    """
     # Identity + module toggles. Resolved first so a no-mortgage property can
     # legitimately skip the loan block below.
     meta = _resolve_meta(raw)

@@ -40,6 +40,7 @@ from .schema import (
     ValuationBlock,
     Inputs,
     load_inputs,
+    load_inputs_with_raw,
     load_actuals,
 )
 
@@ -80,6 +81,7 @@ __all__ = [
     "ValuationBlock",
     "Inputs",
     "load_inputs",
+    "load_inputs_with_raw",
     "load_actuals",
     # simulate
     "property_value_on",
