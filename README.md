@@ -36,13 +36,16 @@ mortflow/
 │   │   └── inputs.sample.yaml
 │   └── property_c/             # Sample owned-outright property: valuation-only, no mortgage (disabled by default)
 │       └── inputs.sample.yaml
-├── data/                       # Your real data (gitignored — never committed)
+├── data/                       # Your real data (gitignored; the default data folder when it holds portfolio.yaml)
+├── docs/                       # Technical docs (incl. local_data.md: using your own data)
 ├── src/
 │   ├── engine/                 # Core daily ACT/365 engine package
 │   │   ├── __init__.py         # Re-export facade: the public API (run_engine, loaders, dataclasses)
 │   │   ├── __main__.py         # CLI entry point (python -m src.engine); branches on property kind
+│   │   ├── calendar_ie.py      # Irish business-day calendar + payment-date convention
 │   │   ├── helpers.py          # Generic date + numeric helpers (incl. growth_to_decimal)
 │   │   ├── schema.py           # Input dataclasses + YAML/CSV loaders; property kind + module toggles
+│   │   ├── profile.py          # Effective-dated lender rulebook
 │   │   ├── valuation.py        # Property value + LTV helpers
 │   │   ├── valuation_only.py   # No-mortgage valuation-only path (value over time, no loan)
 │   │   ├── monthly.py          # Rate lookup, month scaffolding, monthly schedule
@@ -53,8 +56,10 @@ mortflow/
 │   ├── paths.py                # Data/output path resolver (config layer)
 │   └── tax.py                  # Tenancy loader + Form 11 logic
 ├── tools/
-│   ├── baseline.py             # Strict baseline builder (portfolio or single)
-│   └── portfolio.py            # Portfolio runner + summary formatter
+│   ├── baseline.py             # Baseline builder (portfolio or single)
+│   ├── portfolio.py            # Portfolio runner + summary formatter
+│   ├── setup_local.py          # Writes paths.local.yaml to point at your own data
+│   └── verify_calendar.py      # Holiday cross-check against the holidays library (dev)
 ├── tests/                      # Pytest coverage for engine, tax, metrics, paths
 ├── paths.sample.yaml           # Tracked template: copy to paths.local.yaml
 ├── paths.local.yaml            # Your machine's data/out paths (gitignored)
@@ -72,14 +77,47 @@ Generated artefacts land in the configured output directory (the bundled default
 
 ## 🗂️ Data & output locations
 
-The engine and tools resolve their data and output directories from the first source that is set, highest priority first:
+The engine and tools resolve their data and output folders from the first source that is set, highest priority first:
 
-1. **CLI flag** – an explicit path passed on the command line (for example `--out`).
-2. **Environment variable** – `MORTGAGE_DATA_DIR` / `MORTGAGE_OUT_DIR`.
-3. **`paths.local.yaml`** – a gitignored file at the repo root, with `data_dir` and `out_dir` keys.
-4. **Defaults** – the in-repo `./data_sample` and `./out` folders.
+1. **CLI flag**: an explicit path passed on the command line (for example `--out`).
+2. **Environment variable**: `MORTGAGE_DATA_DIR` / `MORTGAGE_OUT_DIR`.
+3. **`paths.local.yaml`**: a gitignored file at the repo root, with `data_dir` and `out_dir` keys.
+4. **Repo default**: `./data` when that gitignored folder holds a `portfolio.yaml`, otherwise the bundled `./data_sample`; outputs go to `./out`.
 
-Because the defaults point at the bundled sample data, a fresh clone runs with zero configuration. To use your own data, set one of the higher-priority sources.
+A configured folder that does not exist is ignored, with a message on stderr, rather than used.
+
+Because the defaults point at the bundled sample data, a fresh clone runs with zero configuration. To use your own data, pick one of the routes below. `docs/local_data.md` walks through the data folder layout and the privacy rules.
+
+### Option A: setup tool (recommended)
+
+```powershell
+python -m tools.setup_local --data "D:/path/to/mortgage_model/data" --out "D:/path/to/mortgage_model/out"
+```
+
+The tool checks the data folder holds a `portfolio.yaml`, creates the output folder, and writes the gitignored `paths.local.yaml`. Run it with no arguments to be asked for the two folders instead. `python -m tools.setup_local --check` shows what is configured now and where it came from; `python -m tools.setup_local --reset` removes the file and goes back to the bundled sample.
+
+### Option B: drop the data into `data/`
+
+Put your data folder at `data/` in the repo root. It is gitignored, and it becomes the default data folder as soon as it holds a `portfolio.yaml`, so no configuration is needed.
+
+### Option C: environment variables or paths.local.yaml
+
+Set two persistent user environment variables to your data and output folders, then open a new terminal so they take effect:
+
+```powershell
+setx MORTGAGE_DATA_DIR "D:\path\to\mortgage_model\data"
+setx MORTGAGE_OUT_DIR  "D:\path\to\mortgage_model\out"
+```
+
+Or copy the tracked template (`cp paths.sample.yaml paths.local.yaml`) and edit the two keys:
+
+```yaml
+# paths.local.yaml
+data_dir: "D:/path/to/mortgage_model/data"
+out_dir:  "D:/path/to/mortgage_model/out"
+```
+
+Use forward slashes even on Windows to avoid backslash-escaping issues. Paths referenced inside the data tree resolve relative to their own folder, so the whole data tree can be moved as one unit.
 
 ### Recommended split: code vs data
 
@@ -94,32 +132,7 @@ D:\path\to\mortgage_model\data
 D:\path\to\mortgage_model\out
 ```
 
-The repository never needs to hold your real data. The link between the two is config, set one of two ways.
-
-### Option A: environment variables (recommended)
-
-Set two persistent user environment variables to your data and output folders, then open a new terminal so they take effect:
-
-```powershell
-setx MORTGAGE_DATA_DIR "D:\path\to\mortgage_model\data"
-setx MORTGAGE_OUT_DIR  "D:\path\to\mortgage_model\out"
-```
-
-### Option B: paths.local.yaml
-
-Copy the tracked template and edit it. `paths.local.yaml` is gitignored, so your real paths are never committed:
-
-```powershell
-cp paths.sample.yaml paths.local.yaml
-```
-
-```yaml
-# paths.local.yaml
-data_dir: "D:/path/to/mortgage_model/data"
-out_dir:  "D:/path/to/mortgage_model/out"
-```
-
-Use forward slashes even on Windows to avoid backslash-escaping issues. Paths referenced inside the data tree resolve relative to their own folder, so the whole data tree can be moved as one unit.
+The repository never needs to hold your real data. The link between the two is config (`paths.local.yaml` or the environment variables).
 
 ---
 
@@ -141,9 +154,9 @@ pip install -r requirements.txt
 
 On Windows, clone to a folder that is not inside a cloud-synced directory (for example `C:\Code\mortflow`) so Git never fights the sync client.
 
-Straight after cloning, run `run_sample.bat` (Windows) to execute a full run against the bundled sample data with no further setup. Point the tools at your own data via the mechanisms in Data & output locations above.
+Straight after cloning, run `run_sample.bat` (Windows) to execute a full run against the bundled sample data with no further setup. To use your own data instead, run `python -m tools.setup_local` once, or drop your data into the gitignored `data/` folder (see Data & output locations above and `docs/local_data.md`).
 
-`run.bat` provides a one-click path on Windows for real-data runs: it creates the virtual environment (if needed), installs dependencies, builds strict baselines for the portfolio, and runs the regular portfolio batch. It reads the configured data and output folders, so it writes wherever `MORTGAGE_DATA_DIR` / `MORTGAGE_OUT_DIR` (or `paths.local.yaml`) point.
+`run.bat` provides a one-click path on Windows for real-data runs: it creates the virtual environment (if needed), installs dependencies, builds the baselines for the portfolio, and runs the regular portfolio batch. It reads the configured data and output folders, so it writes wherever `MORTGAGE_DATA_DIR` / `MORTGAGE_OUT_DIR` (or `paths.local.yaml`) point. When nothing is configured it stops with a message rather than quietly running the bundled sample data.
 
 ---
 
@@ -158,7 +171,7 @@ python -m src.engine \
   --out out/property_a
 ```
 
-The command writes `mortgage_outputs.xlsx` alongside CSV exports:
+The command writes `<slug>_model.xlsx` (for example `property-a_model.xlsx`) at the output root and the CSV exports under a `csv/` sub-folder:
 
 | File | Contents |
 | --- | --- |
@@ -213,7 +226,7 @@ The pytest suite covers reconciliation tolerances, interest accrual, valuation b
 ```bash
 pytest -q
 ```
-Expected: **215 passed, 2 skipped, 0 failed**.
+Expected: **230 passed, 2 skipped, 0 failed**.
 
 
 Run the tests after dependency updates or when you change the engine/tax logic to ensure both the financial maths and tax outputs stay within contract tolerances.
@@ -223,7 +236,7 @@ Run the tests after dependency updates or when you change the engine/tax logic t
 ## ❓ FAQ
 
 **Where does the engine read data and write outputs?**
-From the first configured source: a CLI flag, then `MORTGAGE_DATA_DIR` / `MORTGAGE_OUT_DIR`, then `paths.local.yaml`, then the bundled `./data_sample` and `./out`. See Data & output locations.
+From the first configured source: a CLI flag, then `MORTGAGE_DATA_DIR` / `MORTGAGE_OUT_DIR`, then `paths.local.yaml`, then the repo default (the gitignored `./data` folder when it holds a `portfolio.yaml`, otherwise the bundled `./data_sample`; outputs go to `./out`). See Data & output locations.
 
 **Can I skip the tax outputs?**
 Set `tax.enabled: false` in `inputs.yaml`. The engine will still generate the mortgage schedules while omitting tax sheets.

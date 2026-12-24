@@ -14,7 +14,14 @@ file would legitimately override them, which used to hide a stale expectation).
 """
 from pathlib import Path
 
-from src.paths import resolve_data_dir, resolve_out_dir, resolve_relative
+from src.paths import (
+    local_paths_file,
+    resolve_data_dir,
+    resolve_data_dir_with_source,
+    resolve_out_dir,
+    resolve_out_dir_with_source,
+    resolve_relative,
+)
 
 # Repo root mirrors src/paths.py's own _repo_root() (parents[1] of this file,
 # since tests/ sits directly under the repo root).
@@ -77,19 +84,42 @@ def test_cli_overrides_env_out_dir(tmp_path, monkeypatch):
     assert resolve_out_dir(str(cli_dir)).resolve() == cli_dir.resolve()
 
 
-def test_default_data_dir_is_repo_data_sample(monkeypatch):
+def test_default_data_dir_is_repo_data_sample(tmp_path, monkeypatch):
     """With no CLI, no env and no local config, the data dir is <repo>/data_sample.
 
     The in-repo default is the tracked demo data, so a fresh clone runs with no
-    configuration; a real data folder is opted into through paths.local.yaml or
-    MORTGAGE_DATA_DIR.
+    configuration. A user's own data is opted into three ways: dropped into the
+    git-ignored <repo>/data folder (which then becomes the default), through
+    paths.local.yaml, or through MORTGAGE_DATA_DIR.
     """
     # Neutralise any real paths.local.yaml so the default is exercised on every
     # machine. Skipping instead would let a stale default pass unnoticed.
     monkeypatch.setattr("src.paths._load_local_paths", lambda: {})
     # Ensure the environment does not interfere with the default lookup.
     monkeypatch.delenv("MORTGAGE_DATA_DIR", raising=False)
-    assert resolve_data_dir().resolve() == (REPO_ROOT / "data_sample").resolve()
+    # Point the resolver at a throwaway repo root with no data folder, so this
+    # stays hermetic even on a machine that keeps its own data in <repo>/data.
+    monkeypatch.setattr("src.paths._repo_root", lambda: tmp_path)
+    assert resolve_data_dir().resolve() == (tmp_path / "data_sample").resolve()
+
+
+def test_default_data_dir_prefers_in_repo_data_folder(tmp_path, monkeypatch):
+    """An in-repo ./data folder holding portfolio.yaml becomes the default.
+
+    This is the zero-config route for a user's own data: the folder is
+    git-ignored, so dropping data there keeps it private and needs no config.
+    """
+    (tmp_path / "data").mkdir()
+    (tmp_path / "data" / "portfolio.yaml").write_text(
+        "properties: []\n", encoding="utf-8"
+    )
+    monkeypatch.setattr("src.paths._repo_root", lambda: tmp_path)
+    monkeypatch.setattr("src.paths._load_local_paths", lambda: {})
+    monkeypatch.delenv("MORTGAGE_DATA_DIR", raising=False)
+
+    resolved, source = resolve_data_dir_with_source()
+    assert resolved.resolve() == (tmp_path / "data").resolve()
+    assert source == "in-repo data folder"
 
 
 def test_default_out_dir_is_repo_out(monkeypatch):
@@ -97,6 +127,56 @@ def test_default_out_dir_is_repo_out(monkeypatch):
     monkeypatch.setattr("src.paths._load_local_paths", lambda: {})
     monkeypatch.delenv("MORTGAGE_OUT_DIR", raising=False)
     assert resolve_out_dir().resolve() == (REPO_ROOT / "out").resolve()
+
+
+def test_with_source_reports_where_the_folder_came_from(tmp_path, monkeypatch):
+    """The *_with_source helpers name the winning source (paths.local.yaml here)."""
+    local_data = tmp_path / "local-data"
+    local_out = tmp_path / "local-out"
+    local_data.mkdir()
+    local_out.mkdir()
+    monkeypatch.delenv("MORTGAGE_DATA_DIR", raising=False)
+    monkeypatch.delenv("MORTGAGE_OUT_DIR", raising=False)
+    monkeypatch.setattr(
+        "src.paths._load_local_paths",
+        lambda: {"data_dir": str(local_data), "out_dir": str(local_out)},
+    )
+
+    data_dir, data_source = resolve_data_dir_with_source()
+    out_dir, out_source = resolve_out_dir_with_source()
+    assert data_dir.resolve() == local_data.resolve()
+    assert out_dir.resolve() == local_out.resolve()
+    assert data_source == "paths.local.yaml"
+    assert out_source == "paths.local.yaml"
+
+
+def test_cli_source_is_reported(tmp_path):
+    """An explicit CLI value is reported as coming from the CLI argument."""
+    _, source = resolve_data_dir_with_source(str(tmp_path))
+    assert source == "CLI argument"
+
+
+def test_missing_configured_folder_is_reported(tmp_path, monkeypatch, capsys):
+    """A configured folder that does not exist is ignored and reported on stderr.
+
+    The fallback still happens (so a stale override never blocks a run), but it
+    is no longer silent, so a typo or a moved folder is visible.
+    """
+    local_data = tmp_path / "local-data"
+    local_data.mkdir()
+    missing = tmp_path / "does-not-exist"
+    monkeypatch.setenv("MORTGAGE_DATA_DIR", str(missing))
+    monkeypatch.setattr("src.paths._load_local_paths", lambda: {"data_dir": str(local_data)})
+
+    assert resolve_data_dir().resolve() == local_data.resolve()
+    err = capsys.readouterr().err
+    assert "MORTGAGE_DATA_DIR" in err
+    assert "does not exist" in err
+
+
+def test_local_paths_file_sits_at_the_repo_root():
+    """local_paths_file() names the git-ignored file the resolver reads."""
+    assert local_paths_file() == REPO_ROOT / "paths.local.yaml"
 
 
 def test_resolve_relative_leaves_absolute_unchanged(tmp_path):

@@ -1,13 +1,21 @@
 # paths.sample.yaml -- tracked template.
 #
-# Copy this file to paths.local.yaml (which is git-ignored) and set the two
-# keys below to where your real data and outputs live. If you leave both keys
-# commented out, the engine falls back to the in-repo ./data and ./out
-# folders, so a fresh clone runs on the bundled sample data with no setup.
+# The easiest way to point mortflow at your own data folders is the setup tool,
+# which checks the data folder and writes paths.local.yaml for you:
+#
+#     python -m tools.setup_local --data "D:/path/to/mortgage_model/data" --out "D:/path/to/mortgage_model/out"
+#     python -m tools.setup_local          # asks for the two folders instead
+#     python -m tools.setup_local --check  # shows what is configured now
+#
+# Or copy this file to paths.local.yaml (which is git-ignored) and set the two
+# keys below yourself. If you leave both keys commented out, the engine uses
+# the in-repo ./data folder when it holds a portfolio.yaml, otherwise the
+# bundled ./data_sample folder; outputs go to the in-repo ./out folder.
 #
 # Use forward slashes even on Windows; they avoid backslash-escaping issues.
+# A folder that does not exist is ignored, with a message, rather than used.
 # The environment variables MORTGAGE_DATA_DIR and MORTGAGE_OUT_DIR override
-# whatever is set here.
+# whatever is set here. See docs/local_data.md.
 
 # data_dir: "D:/path/to/mortgage_model/data"
 # out_dir:  "D:/path/to/mortgage_model/out"
