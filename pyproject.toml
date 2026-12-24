@@ -36,7 +36,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=7.0", "holidays>=0.50"]
+dev = ["pytest>=7.0", "holidays>=0.50", "ruff>=0.6"]
 
 [tool.setuptools]
 # Only the product packages are installed; tools/ and tests/ stay in the repo.
@@ -45,3 +45,12 @@ packages = ["src", "src.engine"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-q"
+
+[tool.ruff]
+# Linter configuration (ruff is a dev-only tool, also run in CI).
+target-version = "py311"
+
+[tool.ruff.lint]
+# The fast, high-signal gate: pycodestyle errors (E4/E7/E9) and pyflakes (F).
+# Line length is not enforced; the codebase carries long finance notes.
+select = ["E4", "E7", "E9", "F"]

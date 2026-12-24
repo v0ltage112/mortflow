@@ -225,10 +225,13 @@ See `data_sample/` for the expected format and schema of each file type.
 The pytest suite covers reconciliation tolerances, interest accrual, valuation blocks, tax schedules, KPI calculations, path resolution, portfolio manifest discovery, the currency-aware rollup, and regression guards around merge-extra behaviour.
 
 ```bash
-pytest -q
+python -m pytest
 ```
-Expected: **230 passed, 2 skipped, 0 failed**.
+Expected: **233 passed, 2 skipped, 0 failed**.
 
+The parametrised behaviour tests always run against the bundled `data_sample/` folder, whatever a local `paths.local.yaml` points to; set `MORTGAGE_TEST_DATA_DIR` to run them against another data folder on purpose. The golden master (`tests/fixtures/golden/`) and the characterisation tests stay pinned to the sample either way. After an intentional change that moves locked outputs, re-capture the fixtures with `python -m tools.rebaseline_golden` (dry run) and `--apply`.
+
+Lint with the dev dependency `ruff`: `ruff check .`. The GitHub Actions workflow (`.github/workflows/tests.yml`) runs the lint and the suite on every push to `main` and on pull requests.
 
 Run the tests after dependency updates or when you change the engine/tax logic to ensure both the financial maths and tax outputs stay within contract tolerances.
 
