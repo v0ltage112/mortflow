@@ -17,13 +17,10 @@ meaning.
 from __future__ import annotations
 
 from dataclasses import dataclass
-import sys
 from pathlib import Path
 
 import pandas as pd
 import pytest
-
-import tools.portfolio as portfolio
 
 
 # Locked column order (Phase 8 / S4, extended by S5's as_of_date, Phase 11 / S3's
@@ -55,22 +52,15 @@ class RollupResult:
 
 
 @pytest.fixture(scope="module")
-def rollup(tmp_path_factory) -> RollupResult:
-    """Run the sample portfolio once and load both output CSVs.
+def rollup(sample_pipeline_out) -> RollupResult:
+    """Load both rollup CSVs from the shared sample pipeline run.
 
-    Module-scoped so the comparatively slow engine run happens once for every
-    test in this file, matching the module's own portfolio.yaml (Property A
-    and Property C enabled). A module-scoped fixture cannot request the
-    function-scoped monkeypatch fixture, so sys.argv is patched through
-    pytest's MonkeyPatch context manager instead.
+    The sample portfolio run happens once per session in conftest
+    (tools.pipeline: baselines first, then the portfolio batch), so this module
+    reads the rollup that run already wrote instead of launching its own. The
+    bundled portfolio enables Property A and Property C.
     """
-    out_dir = tmp_path_factory.mktemp("portfolio_rollup")
-    manifest = Path(__file__).resolve().parent.parent / "data_sample" / "portfolio.yaml"
-    argv = ["tools/portfolio.py", "--portfolio", str(manifest), "--out", str(out_dir)]
-    with pytest.MonkeyPatch.context() as mp:
-        mp.setattr(sys, "argv", argv)
-        portfolio.main()
-    csv_dir = out_dir / "csv"
+    csv_dir = sample_pipeline_out / "csv"
     summary = pd.read_csv(csv_dir / "portfolio_summary.csv")
     totals = pd.read_csv(csv_dir / "portfolio_totals_by_currency.csv")
     return RollupResult(summary=summary, totals_by_currency=totals)

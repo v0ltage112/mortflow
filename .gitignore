@@ -54,6 +54,9 @@ out_sample/
 # --- Tool caches ---
 .pytest_cache/
 .ruff_cache/
+# Coverage data: the merged file and the per-process parallel files `combine` reads.
+.coverage
+.coverage.*
 
 # --- Environment / secrets ---
 .env

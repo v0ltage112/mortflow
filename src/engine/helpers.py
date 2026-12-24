@@ -41,10 +41,13 @@ def ensure_date(x) -> date:
     values.  Normalising everything to a native ``date`` early keeps downstream
     code free from type-guarding clutter.
     """
+    # datetime first: both datetime and pandas Timestamp are subclasses of date,
+    # so the plain-date passthrough below would otherwise hand them back with a
+    # time part attached (BACKLOG-116).
+    if isinstance(x, datetime):             # datetime or pandas Timestamp: drop the time part
+        return x.date()
     if isinstance(x, date):                 # already a native date: pass through
         return x
-    if isinstance(x, pd.Timestamp):         # pandas timestamp: drop the time part
-        return x.date()
     # Fall back to parsing an ISO yyyy-mm-dd string (YAML/CSV sourced value).
     return datetime.strptime(str(x), "%Y-%m-%d").date()
 

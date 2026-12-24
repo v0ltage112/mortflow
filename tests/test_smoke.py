@@ -17,7 +17,8 @@ rather than genuine regressions:
 - Property B has no interest-only holiday at all, so a hardcoded Mar-Jul 2024
   window failed on it. ``test_interest_only_holiday_no_principal`` now checks
   whichever interest-only holiday windows a property actually declares (via
-  ``Inputs.payment_holidays``) and skips when there are none.
+  ``Inputs.payment_holidays``), driven off the bundled Property A sample (the
+  one property that declares a break) so it never skips on sample data.
 - Property B's real bank statement shows a single isolated EUR 647.66 month-end
   gap in 2025-06 that reverses the very next month (a bank interest-posting
   timing blip, not a persistent divergence). ``test_month_end_diffs_within_300``
@@ -30,7 +31,13 @@ from pathlib import Path
 import pytest
 import yaml
 
-from src.engine import compute_portal_style_metrics
+from src.engine import compute_portal_style_metrics, load_actuals, load_inputs, run_engine
+
+# The bundled Property A sample is the one property that declares an
+# interest-only payment break, so the holiday test below loads it directly.
+DATA_SAMPLE = Path(__file__).resolve().parents[1] / "data_sample"
+PROPERTY_A_INPUTS = DATA_SAMPLE / "property_a" / "inputs.sample.yaml"
+PROPERTY_A_ACTUALS = DATA_SAMPLE / "property_a" / "actuals.sample.csv"
 
 
 # ---------------------------------------------------------------------------
@@ -148,7 +155,7 @@ def test_month_end_diffs_within_300(engine_outputs):
 # ---------------------------------------------------------------------------
 # Interest-only holiday behaviour
 # ---------------------------------------------------------------------------
-def test_interest_only_holiday_no_principal(engine_outputs, inputs):
+def test_interest_only_holiday_no_principal():
     """Interest-only holidays should not pay down principal during their window.
 
     Why we care
@@ -161,14 +168,20 @@ def test_interest_only_holiday_no_principal(engine_outputs, inputs):
     property actually declares (``Inputs.payment_holidays``, sourced from
     either the legacy ``bank.payment_holidays`` block or a contract
     ``payment_event``; see ``schema.py``), instead of a single hardcoded
-    Mar-Jul 2024 window that only the Property A sample carries. A property with no
-    interest-only holiday has nothing to check here, so it skips rather than
-    failing on an assumption that never applied to it.
+    Mar-Jul 2024 window that only the Property A sample carries.
+
+    Test-hardening note: the bundled Property A sample is the one property that
+    declares an interest-only break (2024-03-26..2024-07-31, parsed from a
+    contract payment event), so this test loads and runs it directly rather
+    than skipping on a case without a holiday. Payment holidays are still
+    parse-and-defer (BACKLOG-122): the window sits before the first payment
+    (2024-08-14), so the check currently passes with no payments to inspect.
+    Once holidays are applied to the schedule, this assertion is the guard.
     """
-    monthly, _, _ = engine_outputs
+    inputs = load_inputs(PROPERTY_A_INPUTS)
+    monthly, _, _ = run_engine(inputs, load_actuals(PROPERTY_A_ACTUALS))
     io_holidays = [h for h in (inputs.payment_holidays or []) if h.mode == "interest_only"]
-    if not io_holidays:
-        pytest.skip("Property declares no interest-only payment holiday.")
+    assert io_holidays, "the bundled Property A sample must declare its interest-only break"
     for h in io_holidays:
         start_ym = h.start.year * 100 + h.start.month
         end_ym = h.end.year * 100 + h.end.month

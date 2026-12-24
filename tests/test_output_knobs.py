@@ -101,28 +101,27 @@ def test_output_block_is_honoured(inputs_path, tmp_path):
 
 
 def test_payment_holidays_parsed_and_validated(inputs_path, tmp_path):
-    """Any payment holidays a property declares parse into sane records.
+    """A declared payment holiday parses into a sane record (parse-and-defer contract).
 
     Phase 11 / S2: this replaces the earlier Property A-specific check that asserted
-    exactly one holiday on fixed dates. The behavioural suite now runs every
-    enabled property (real and sample), and only some carry a payment holiday,
-    so a hard ``len == 1`` failed on a property like the Property B residence that
-    has none. The parse-and-defer contract this test guards is property-agnostic:
-    ``load_inputs`` reads and validates each holiday but does not apply it to the
-    schedule. So when a property declares no holidays there is nothing to parse
-    and the check skips; otherwise every parsed holiday must expose a sane window
-    (a date start on or before a date end) and a non-empty mode string. The
-    loader already rejects unknown modes and reversed windows (see
+    exactly one holiday on fixed dates. The behavioural suite runs every enabled
+    property, and the bundled samples carry no payment holiday, so this test
+    injects one into a copy of the property's YAML instead of skipping on data.
+    The contract under test is property-agnostic: ``load_inputs`` reads and
+    validates each holiday (from the legacy ``bank.payment_holidays`` block or a
+    contract ``payment_event``) but does not apply it to the schedule. Every
+    parsed holiday must expose a sane window (a date start on or before a date
+    end), a known mode string and a boolean capitalise flag; the injected
+    window must be among them. The loader's own rejections stay pinned by
     test_bad_payment_holiday_mode_raises and
-    test_payment_holiday_reversed_window_raises), and the exact Property A window
-    stays pinned by the golden-master suite.
+    test_payment_holiday_reversed_window_raises.
     """
-    raw = _load_raw(inputs_path)  # read the property's real YAML unchanged
+    raw = _load_raw(inputs_path)  # read the property's real YAML
+    bank = raw.setdefault("bank", {})
+    bank["payment_holidays"] = [
+        {"start": "2024-03-26", "end": "2024-07-31", "mode": "interest_only", "capitalise": True}
+    ]
     holidays = load_inputs(_write_tmp_inputs(raw, tmp_path)).payment_holidays
-    # A property with no configured holiday has nothing to parse here, so the
-    # parse-and-defer contract is vacuously satisfied; skip rather than fail.
-    if not holidays:
-        pytest.skip("Property declares no payment holidays; nothing to parse.")
     # Every declared holiday must parse into a record with a sane window and a
     # known mode. Assert the shape, not one property's exact dates, so this holds
     # for whichever property carries a holiday.
@@ -132,6 +131,11 @@ def test_payment_holidays_parsed_and_validated(inputs_path, tmp_path):
         assert ph.start <= ph.end, f"holiday window is reversed: {ph.start} > {ph.end}"
         assert isinstance(ph.mode, str) and ph.mode, "holiday mode is not a non-empty string"
         assert isinstance(ph.capitalise, bool), "holiday capitalise flag is not boolean"
+    # The injected window survived the parse intact (dates become date objects).
+    injected = [ph for ph in holidays if ph.start == date(2024, 3, 26) and ph.end == date(2024, 7, 31)]
+    assert len(injected) == 1, f"injected holiday window not parsed: {holidays}"
+    assert injected[0].mode == "interest_only"
+    assert injected[0].capitalise is True
 
 
 def test_bad_payment_holiday_mode_raises(inputs_path, tmp_path):

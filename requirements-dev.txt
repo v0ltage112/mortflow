@@ -14,6 +14,12 @@
 #
 # ruff: the linter (also run in CI). It checks the E4/E7/E9 (pycodestyle
 # errors) and F (pyflakes) rule groups; see [tool.ruff] in pyproject.toml.
+#
+# coverage: optional line/branch coverage report, driven by the CI step in
+# .github/workflows/tests.yml. The test suite spawns the real CLIs as child
+# processes, so the report needs the sitecustomize hook in tests/coverage/ on
+# PYTHONPATH together with COVERAGE_PROCESS_START; see the README Tests section.
 pytest==9.1.0
 holidays>=0.50
 ruff==0.17.8
+coverage==7.18.0

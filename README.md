@@ -252,11 +252,19 @@ The pytest suite covers reconciliation tolerances, interest accrual, valuation b
 ```bash
 python -m pytest
 ```
-Expected: **251 passed, 2 skipped, 0 failed**.
+Expected: **297 passed, 0 skipped, 0 failed**.
 
 The parametrised behaviour tests always run against the bundled `data_sample/` folder, whatever a local `paths.local.yaml` points to; set `MORTGAGE_TEST_DATA_DIR` to run them against another data folder on purpose. The golden master (`tests/fixtures/golden/`) and the characterisation tests stay pinned to the sample either way. After an intentional change that moves locked outputs, re-capture the fixtures with `python -m tools.rebaseline_golden` (dry run) and `--apply`.
 
-Lint with the dev dependency `ruff`: `ruff check .`. The GitHub Actions workflow (`.github/workflows/tests.yml`) runs the lint and the suite on every push to `main` and on pull requests.
+Coverage is optional and needs the dev dependency `coverage`. The suite runs the real CLIs as child processes, so the tiny hook in `tests/coverage/` goes on `PYTHONPATH` to start coverage in every child interpreter as well; `coverage combine` merges the per-process files and `coverage report -m` prints the result (settings live under `[tool.coverage.*]` in `pyproject.toml`):
+
+```bash
+PYTHONPATH=tests/coverage COVERAGE_PROCESS_START=pyproject.toml python -m pytest
+python -m coverage combine
+python -m coverage report -m
+```
+
+Lint with the dev dependency `ruff`: `ruff check .`. The GitHub Actions workflow (`.github/workflows/tests.yml`) runs the lint and the suite on every push to `main` and on pull requests, and prints the coverage report (informational; no threshold gate).
 
 Run the tests after dependency updates or when you change the engine/tax logic to ensure both the financial maths and tax outputs stay within contract tolerances.
 

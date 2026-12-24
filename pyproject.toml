@@ -36,7 +36,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=7.0", "holidays>=0.50", "ruff>=0.6"]
+dev = ["pytest>=7.0", "holidays>=0.50", "ruff>=0.6", "coverage>=7.0"]
 
 [tool.setuptools]
 # Only the product packages are installed; tools/ and tests/ stay in the repo.
@@ -45,6 +45,20 @@ packages = ["src", "src.engine"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-q"
+
+[tool.coverage.run]
+# Coverage measures the shipped code (src/ and tools/), not the tests. The
+# suite spawns the real CLIs as child processes, so each interpreter starts
+# coverage itself through the tests/coverage/sitecustomize.py hook and writes
+# its own parallel data file; `python -m coverage combine` merges them before
+# the report. See the README Tests section for the exact commands.
+source = ["src", "tools"]
+branch = true
+parallel = true
+
+[tool.coverage.report]
+# A missing line is listed explicitly so the report shows where to add a test.
+show_missing = true
 
 [tool.ruff]
 # Linter configuration (ruff is a dev-only tool, also run in CI).
