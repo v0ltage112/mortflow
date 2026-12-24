@@ -1,0 +1,95 @@
+# Using your own data
+
+mortflow ships with a small anonymised sample in `data_sample/` so a fresh
+clone runs with no setup. This page is how to point it at your own data while
+keeping that data off GitHub.
+
+## What a data folder looks like
+
+Your data is a folder with this shape (any name, any drive):
+
+```text
+my-mortgage-data/                # the "data folder"
+├── portfolio.yaml               # lists the properties to run
+├── lenders/
+│   └── boi.local.yaml           # your real lender rules (private name)
+├── property_a/
+│   ├── inputs.yaml              # loan, contracts, valuation, tax settings
+│   ├── actuals.csv              # bank statement export
+│   └── tenancy.local.yaml       # optional, for the Form 11 schedules
+└── property_b/
+    ├── inputs.yaml
+    └── actuals.csv
+```
+
+- `portfolio.yaml` is the entry point: one entry per property with `name`,
+  `property_kind`, `inputs`, `actuals` (omit it for an owned-outright
+  property), `enabled` and `tax_enabled`.
+- `data_sample/portfolio.yaml` and the `*.sample.yaml` / `*.sample.csv` files
+  beside it are a working example of every file.
+- The lender profile lives in a `lenders` folder beside the property folders.
+  See `docs/lender_profile.md` for its contents, and
+  `docs/contract_data_model.md` for the property settings.
+- Names ending in `.local.yaml` are git-ignored. Use them for anything real:
+  `lenders/boi.local.yaml`, `tenancy.local.yaml`.
+
+## Three ways to tell mortflow where it is
+
+Pick one. Highest priority first:
+
+1. **Setup tool (recommended).** Writes the git-ignored `paths.local.yaml`:
+
+       python -m tools.setup_local --data "D:/path/to/my-mortgage-data" --out "D:/path/to/my-output"
+       python -m tools.setup_local          # asks for the two folders instead
+
+   Check the wiring at any time:
+
+       python -m tools.setup_local --check
+
+   Undo it (back to the bundled sample) with:
+
+       python -m tools.setup_local --reset
+
+2. **Drop the data inside the repo.** Put your data folder at `data/` in the
+   repo root. That folder is git-ignored and becomes the default data folder as
+   soon as it holds a `portfolio.yaml`, so no configuration is needed at all.
+   Outputs go to the git-ignored `out/` folder.
+
+3. **Environment variables.** `MORTGAGE_DATA_DIR` and `MORTGAGE_OUT_DIR` override
+   `paths.local.yaml`:
+
+       setx MORTGAGE_DATA_DIR "D:\path\to\my-mortgage-data"
+       setx MORTGAGE_OUT_DIR  "D:\path\to\my-output"
+
+The resolver's order is: command-line flag, then environment variable, then
+`paths.local.yaml`, then the repo default (`data/` when it holds a
+`portfolio.yaml`, otherwise `data_sample`). A configured folder that does not
+exist is ignored, with a message on stderr, rather than used. That keeps a
+stale setting from blocking a good one and from redirecting a run in silence.
+
+## Running
+
+On Windows, `run.bat` builds the baselines and then runs the portfolio against
+the configured data. It stops with a message instead of quietly running the
+bundled sample when nothing is configured. `run_sample.bat` runs the bundled
+sample data.
+
+Or run the steps yourself:
+
+    python -m tools.baseline --portfolio "<data>/portfolio.yaml" --out "<out>"
+    python -m tools.portfolio --portfolio "<data>/portfolio.yaml" --out "<out>"
+    python -m src.engine --inputs "<data>/property_a/inputs.yaml" --actuals "<data>/property_a/actuals.csv" --out "<out>/property_a"
+
+Add `--strict-baseline` to the baseline command for the contract-only
+reference with overpayments and lump sums stripped.
+
+## Keeping it private
+
+- `data/`, `out/`, `paths.local.yaml`, every `*.local.yaml` and `_private/` are
+  git-ignored. Your real amounts, dates and tenancy details never belong in a
+  tracked file.
+- `git status` should stay clean after a run. If a real file ever appears
+  there, move it under `data/` or rename it to `*.local.yaml` instead of
+  committing it.
+- Values in `data_sample/` are invented placeholders. The anonymisation rules
+  are in `docs/contract_data_model.md`, section C.
