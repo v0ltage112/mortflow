@@ -73,7 +73,7 @@ from __future__ import annotations
 
 import sys
 from dataclasses import dataclass
-from datetime import date, timedelta
+from datetime import timedelta
 from typing import Dict, List, Optional, Tuple
 
 import numpy as np
@@ -90,7 +90,6 @@ from .helpers import (
 from .schema import Inputs, overpayment_cap_for_contract
 from .valuation import property_value_on
 from .monthly import (
-    build_rate_lookup,
     rate_lookup_for,
     derive_modelling_end,
     month_tables,

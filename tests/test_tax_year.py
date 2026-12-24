@@ -11,7 +11,6 @@ from pathlib import Path
 import yaml
 
 from src.tax import compute_tax_year_table, load_tenancies
-from tests.conftest import inputs_path
 
 
 # ---------------------------------------------------------------------------
