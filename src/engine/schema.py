@@ -927,13 +927,20 @@ def _resolve_loan_v2(loan: dict, contracts: List[Contract], meta: PropertyMeta) 
     )
 
 
-def load_inputs(path: Path) -> Inputs:
+def load_inputs(path: Path, lenders_dir: Optional[Path] = None) -> Inputs:
     """Parse the YAML modelling configuration into an :class:`Inputs` object.
 
     Finance note: this reads the analyst-edited config file and produces the one
     validated picture the model runs on. Defaults and unit-normalisation (for
     example treating a growth of 3 as 3%) happen here, so this is where the
     assumptions behind every final number are locked in.
+
+    ``lenders_dir`` says where the ``lenders`` folder lives. Left as None it is
+    the folder beside the property folders (two levels up from the inputs file,
+    the data-tree convention). A caller that loads a copy of the inputs from
+    somewhere else (the baseline tool writes its effective config into the
+    output folder for audit) passes the original location so the lender profile
+    is still found instead of silently going missing.
     """
     # Strict parse: a repeated top-level block (for example two 'tax:' sections)
     # is now an error rather than a silent last-wins.
@@ -1050,9 +1057,17 @@ def load_inputs(path: Path) -> Inputs:
 
     profile: Optional[LenderProfile] = None
     if lender:
-        lenders_dir = Path(path).resolve().parent.parent / "lenders"
+        # The lender profile lives in a ``lenders`` folder beside the property
+        # folders, two levels up from a property's inputs file. An explicit
+        # ``lenders_dir`` wins so a caller loading an audited copy of the
+        # inputs from the output folder still resolves the real profile.
+        profile_dir = (
+            Path(lenders_dir)
+            if lenders_dir is not None
+            else Path(path).resolve().parent.parent / "lenders"
+        )
         try:
-            profile = resolve_lender_profile(str(lender), lenders_dir)
+            profile = resolve_lender_profile(str(lender), profile_dir)
         except FileNotFoundError:
             # REVIEW-004: a lender key with no discoverable profile is not fatal
             # (the parse must not break a run), but it silently disables the
@@ -1061,7 +1076,7 @@ def load_inputs(path: Path) -> Inputs:
             # emitted figure, so warn loudly rather than degrade in silence.
             print(
                 f"[engine.schema] warning: lender profile {lender!r} not found "
-                f"under {lenders_dir}; the overpayment cap, breakage reference, "
+                f"under {profile_dir}; the overpayment cap, breakage reference, "
                 f"and payment-date convention will be unavailable for this run",
                 file=sys.stderr,
             )
