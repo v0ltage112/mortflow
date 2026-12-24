@@ -33,9 +33,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
-from typing import List
+from typing import Dict, List, Optional, Tuple
 
 import os
+import subprocess
 import sys
 
 import pytest
@@ -248,3 +249,108 @@ def portal_metrics(engine_outputs, inputs, portal_snapshot_date):
     if portal_snapshot_date is None:
         return {}
     return compute_portal_style_metrics(portal_snapshot_date, inputs, events, monthly)
+
+
+# --------------------------- shared sample runs -------------------------------
+# The golden master, the output-layout characterisation, the output-structure and
+# the portfolio-rollup suites all need the bundled sample rendered by the real
+# command-line tools. Each module used to run the same subprocess pipelines into
+# its own temporary folder, which repeated several seconds of work per module.
+# These two session fixtures run them once and every module reads the same tree.
+
+# The bundled sample portfolio, the same file run_sample.bat drives.
+_SAMPLE_PORTFOLIO = _REPO_ROOT / "data_sample" / "portfolio.yaml"
+
+# The sample properties, one per kind: slug -> (inputs YAML, actuals CSV or None).
+# A valuation-only property has no bank feed, so its actuals are None and the
+# engine is invoked without --actuals (which routes it to the valuation-only path).
+_SAMPLE_PROPERTIES: Dict[str, Tuple[Path, Optional[Path]]] = {
+    "property-a": (
+        _REPO_ROOT / "data_sample" / "property_a" / "inputs.sample.yaml",
+        _REPO_ROOT / "data_sample" / "property_a" / "actuals.sample.csv",
+    ),
+    "property-b": (
+        _REPO_ROOT / "data_sample" / "property_b" / "inputs.sample.yaml",
+        _REPO_ROOT / "data_sample" / "property_b" / "actuals.sample.csv",
+    ),
+    "property-c": (
+        _REPO_ROOT / "data_sample" / "property_c" / "inputs.sample.yaml",
+        None,
+    ),
+}
+
+
+def _sample_cli_env(out_dir: Path) -> Dict[str, str]:
+    """Return the environment for a child CLI run against the bundled sample.
+
+    The data and output locations are forced through the environment so a
+    developer's paths.local.yaml can never redirect a test run. Stdio is forced
+    to UTF-8 because a pipe on Windows defaults to the legacy code page
+    (cp1252), which cannot encode the characters some CLIs print.
+    """
+    env = dict(os.environ)
+    env["MORTGAGE_DATA_DIR"] = str(_REPO_ROOT / "data_sample")
+    env["MORTGAGE_OUT_DIR"] = str(out_dir)
+    env["PYTHONUTF8"] = "1"
+    env["PYTHONIOENCODING"] = "utf-8"
+    return env
+
+
+@pytest.fixture(scope="session")
+def sample_pipeline_out(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """Run the sample pipeline once per session and return its output root.
+
+    Mirrors run_sample.bat: tools.pipeline runs the baselines first, then the
+    portfolio batch, and records the run under ``runs/``. Every property folder
+    and the portfolio rollup therefore hold the same files a real launcher run
+    produces.
+    """
+    out_dir = tmp_path_factory.mktemp("sample_pipeline")
+    subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "tools.pipeline",
+            "--portfolio",
+            str(_SAMPLE_PORTFOLIO),
+            "--out",
+            str(out_dir),
+        ],
+        cwd=str(_REPO_ROOT),  # repo root must be importable under -m
+        env=_sample_cli_env(out_dir),
+        check=True,  # raise immediately if the pipeline exits non-zero
+    )
+    return out_dir
+
+
+@pytest.fixture(scope="session")
+def sample_property_outputs(tmp_path_factory: pytest.TempPathFactory) -> Dict[str, Path]:
+    """Run ``python -m src.engine`` once per bundled sample property.
+
+    Each property runs into its own throwaway folder so a file-set assertion
+    sees only that property's files. Returns slug -> output folder.
+    """
+    outputs: Dict[str, Path] = {}
+    for slug, (inputs, actuals) in _SAMPLE_PROPERTIES.items():
+        out_dir = tmp_path_factory.mktemp(slug)
+        cmd = [
+            sys.executable,
+            "-m",
+            "src.engine",
+            "--inputs",
+            str(inputs),
+            "--out",
+            str(out_dir),
+        ]
+        # --actuals only for a mortgage property; omitting it is the
+        # valuation-only trigger the engine branches on.
+        if actuals is not None:
+            cmd += ["--actuals", str(actuals)]
+        subprocess.run(
+            cmd,
+            cwd=str(_REPO_ROOT),  # repo root must be importable under -m
+            env=_sample_cli_env(out_dir),
+            check=True,  # raise immediately if the engine exits non-zero
+        )
+        outputs[slug] = out_dir
+    return outputs

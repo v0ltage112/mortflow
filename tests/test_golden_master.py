@@ -38,9 +38,6 @@ column, so the euro aggregate itself is unchanged.
 """
 from __future__ import annotations
 
-import os
-import subprocess
-import sys
 from pathlib import Path
 
 import pandas as pd
@@ -71,8 +68,6 @@ def _find_repo_root(start: Path) -> Path:
 REPO_ROOT = _find_repo_root(Path(__file__).resolve().parent)
 # Committed "expected" outputs.
 GOLDEN_DIR = REPO_ROOT / "tests" / "fixtures" / "golden"
-# Bundled sample portfolio that the pipeline runs against.
-SAMPLE_PORTFOLIO = REPO_ROOT / "data_sample" / "portfolio.yaml"
 
 # Phase 8 / S3: the engine writes every CSV into this sub-folder, both under each
 # property folder and at the output root for the rollup. Produced files sit at
@@ -126,54 +121,17 @@ BASELINE_INPUTS_SCOPES = ["property-a", "property-b"]
 MONEY_ATOL = 0.005
 
 
-def _run_pipeline(out_dir: Path) -> None:
-    """Regenerate every sample output into `out_dir` via the real CLIs.
-
-    Mirrors `run_sample.bat` exactly: baseline first, then portfolio, both
-    pointed at the bundled `data_sample` portfolio and the temp out dir.
-
-    Phase 11 / S2: the sample portfolio now also enables Property C (owned
-    outright). The baseline tool has no contractual baseline to build for a
-    no-mortgage property and skips it; the portfolio tool runs C through the
-    valuation-only path and emits its `valuation_schedule.csv`.
-    """
-    # Force data + out locations through env so the run never depends on a
-    # developer's paths.local.yaml. The explicit --out below still wins.
-    env = dict(os.environ)
-    env["MORTGAGE_DATA_DIR"] = str(REPO_ROOT / "data_sample")
-    env["MORTGAGE_OUT_DIR"] = str(out_dir)
-    # Force the child interpreter to UTF-8 for stdio. Under pytest the
-    # subprocess writes to a pipe, which on Windows defaults to the legacy
-    # code page (cp1252) and cannot encode characters the CLIs print (such as
-    # the right-arrow in "Building baseline -> ..."), which would crash the run
-    # with a UnicodeEncodeError. UTF-8 mode keeps the output portable.
-    env["PYTHONUTF8"] = "1"
-    env["PYTHONIOENCODING"] = "utf-8"
-    # Both tools take the same portfolio + out root, run from the repo root so
-    # "-m tools.x" can import src/ and tools/.
-    for module in ("tools.baseline", "tools.portfolio"):
-        subprocess.run(
-            [
-                sys.executable,
-                "-m",
-                module,
-                "--portfolio",
-                str(SAMPLE_PORTFOLIO),
-                "--out",
-                str(out_dir),
-            ],
-            cwd=str(REPO_ROOT),  # repo root must be importable under -m
-            env=env,
-            check=True,  # raise immediately if either CLI exits non-zero
-        )
-
-
 @pytest.fixture(scope="session")
-def generated_out(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    """Run the sample pipeline once per session and reuse the output dir."""
-    out_dir = tmp_path_factory.mktemp("golden_out")
-    _run_pipeline(out_dir)
-    return out_dir
+def generated_out(sample_pipeline_out: Path) -> Path:
+    """Alias for the shared sample pipeline run (``conftest.sample_pipeline_out``).
+
+    The run goes through ``tools.pipeline``, the same tool ``run_sample.bat``
+    calls, so the golden master locks the launcher path end to end: baselines
+    first, then the portfolio batch (the run record under ``runs/`` is ignored
+    by these tests). Sharing the session fixture means this suite, the layout
+    characterisation and the rollup suite all read the same rendered tree.
+    """
+    return sample_pipeline_out
 
 
 def _format_money(value: object) -> str:

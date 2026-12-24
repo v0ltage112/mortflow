@@ -21,11 +21,12 @@ The portfolio rollup (one row per enabled property) is pinned alongside them.
 
 Technical summary
 -----------------
-Runs ``python -m src.engine`` once per sample property into its own temp folder
-(A and B pass ``--actuals`` and take the mortgage path; C omits ``--actuals``
-and the engine branches to the valuation-only path on ``meta.mortgage_enabled``
-being False), and runs ``tools.baseline`` then ``tools.portfolio`` once for the
-rollup, mirroring the golden-master invocation. It then asserts the produced
+Per-property runs come from the shared ``conftest.sample_property_outputs``
+session fixture (one ``python -m src.engine`` run per sample into its own temp
+folder; A and B pass ``--actuals`` and take the mortgage path, C omits it and
+the engine branches to the valuation-only path), and the rollup is read from
+the shared ``conftest.sample_pipeline_out`` run, which drives ``tools.pipeline``
+exactly as run_sample.bat does. It then asserts the produced
 file set, the openpyxl sheet-name order per workbook, and the pandas-read column
 order per CSV against constants captured from the locked v1.8.0 golden fixtures
 and the two writer paths. This is a shape test only; it asserts no numbers, so
@@ -69,9 +70,6 @@ changed, so this stays a pure shape test.
 
 from __future__ import annotations
 
-import os
-import subprocess
-import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
@@ -105,9 +103,6 @@ def _find_repo_root(start: Path) -> Path:
 REPO_ROOT = _find_repo_root(Path(__file__).resolve().parent)
 # The bundled de-identified sample data the whole suite runs against.
 DATA_SAMPLE = REPO_ROOT / "data_sample"
-# The sample portfolio file the rollup runner reads (Property A is the only
-# enabled entry, so the rollup pins a single mortgage row).
-SAMPLE_PORTFOLIO = DATA_SAMPLE / "portfolio.yaml"
 
 # Phase 8 / S3: every CSV is now written one level below the property (and the
 # portfolio) output root, into this subfolder. It mirrors the default of the
@@ -285,98 +280,6 @@ PROPERTY_SHAPES: List[PropertyShape] = [
 SHAPES_BY_SLUG: Dict[str, PropertyShape] = {s.slug: s for s in PROPERTY_SHAPES}
 
 
-def _utf8_child_env() -> Dict[str, str]:
-    """Return the current environment forced to UTF-8 stdio for a child run.
-
-    Under pytest a subprocess writes to a pipe, which on Windows defaults to the
-    legacy code page (cp1252) and cannot encode characters the CLIs print (such
-    as the right-arrow in status lines), which would crash the run with a
-    UnicodeEncodeError. Forcing UTF-8 keeps the child portable, exactly as the
-    golden-master and output-knobs tests do.
-    """
-    env = dict(os.environ)
-    env["PYTHONUTF8"] = "1"
-    env["PYTHONIOENCODING"] = "utf-8"
-    return env
-
-
-def _run_engine_for(shape: PropertyShape, out_dir: Path) -> None:
-    """Run ``python -m src.engine`` once for a single sample property.
-
-    Finance note: this shells out to exactly the command a person would type by
-    hand, so the per-property files this test inspects are the same files a real
-    run produces. A valuation-only property has no bank loan to reconcile, so
-    ``--actuals`` is left off and the engine takes its no-mortgage path.
-    """
-    # --inputs and --out are always present; --out is an explicit absolute temp
-    # path so the run never depends on a developer's paths.local.yaml.
-    cmd = [
-        sys.executable, "-m", "src.engine",
-        "--inputs", str(shape.inputs),
-        "--out", str(out_dir),
-    ]
-    # --actuals only for a mortgage property; omitting it is the valuation-only
-    # trigger the engine branches on.
-    if shape.actuals is not None:
-        cmd += ["--actuals", str(shape.actuals)]
-    subprocess.run(
-        cmd,
-        cwd=str(REPO_ROOT),  # repo root must be importable under -m
-        env=_utf8_child_env(),
-        check=True,  # raise immediately if the engine exits non-zero
-    )
-
-
-def _run_portfolio(out_dir: Path) -> None:
-    """Regenerate the portfolio rollup into ``out_dir`` via the real CLIs.
-
-    Mirrors the golden-master setup: baseline first, then portfolio, both
-    pointed at the bundled sample portfolio and the temp out root, with the data
-    and out locations forced through the environment so the run is independent
-    of any local config. Only Property A is enabled in the sample portfolio, so
-    the rollup pins a single mortgage row.
-    """
-    env = _utf8_child_env()
-    # Force the data and out roots so the run never reads a developer's config.
-    env["MORTGAGE_DATA_DIR"] = str(DATA_SAMPLE)
-    env["MORTGAGE_OUT_DIR"] = str(out_dir)
-    for module in ("tools.baseline", "tools.portfolio"):
-        subprocess.run(
-            [
-                sys.executable, "-m", module,
-                "--portfolio", str(SAMPLE_PORTFOLIO),
-                "--out", str(out_dir),
-            ],
-            cwd=str(REPO_ROOT),  # repo root must be importable under -m
-            env=env,
-            check=True,
-        )
-
-
-@pytest.fixture(scope="session")
-def property_outputs(tmp_path_factory: pytest.TempPathFactory) -> Dict[str, Path]:
-    """Run each sample property once per session; return slug -> output dir.
-
-    Each property runs into its own throwaway folder so the file-set assertion
-    can be exact (nothing from another property leaks in).
-    """
-    dirs: Dict[str, Path] = {}
-    for shape in PROPERTY_SHAPES:
-        # A dedicated temp folder per property keeps the produced file set clean.
-        out_dir = tmp_path_factory.mktemp(shape.slug)
-        _run_engine_for(shape, out_dir)
-        dirs[shape.slug] = out_dir
-    return dirs
-
-
-@pytest.fixture(scope="session")
-def portfolio_output(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    """Run the portfolio rollup once per session and return its output root."""
-    out_dir = tmp_path_factory.mktemp("portfolio_rollup")
-    _run_portfolio(out_dir)
-    return out_dir
-
-
 def _read_csv_columns(csv_path: Path) -> List[str]:
     """Return the ordered column headings of a CSV without loading its rows.
 
@@ -401,7 +304,7 @@ def _read_sheet_names(workbook_path: Path) -> Tuple[str, ...]:
 
 
 @pytest.mark.parametrize("shape", PROPERTY_SHAPES, ids=[s.slug for s in PROPERTY_SHAPES])
-def test_property_file_set(property_outputs: Dict[str, Path], shape: PropertyShape) -> None:
+def test_property_file_set(sample_property_outputs: Dict[str, Path], shape: PropertyShape) -> None:
     """Each property writes exactly its workbook at the root and its CSVs in csv/.
 
     A surprise extra file or a missing one is a layout change, so both the
@@ -411,7 +314,7 @@ def test_property_file_set(property_outputs: Dict[str, Path], shape: PropertySha
     Phase 8 / S3: the CSVs moved down into csv/, so the root now holds only the
     workbook and the csv/ subfolder holds the property's CSVs.
     """
-    out_dir = property_outputs[shape.slug]
+    out_dir = sample_property_outputs[shape.slug]
     # The property root must now hold exactly the workbook; every CSV moved into
     # csv/, so a CSV still sitting at the root is a regression we want to catch.
     produced_root = sorted(p.name for p in out_dir.iterdir() if p.is_file())
@@ -441,9 +344,9 @@ def test_property_file_set(property_outputs: Dict[str, Path], shape: PropertySha
 
 
 @pytest.mark.parametrize("shape", PROPERTY_SHAPES, ids=[s.slug for s in PROPERTY_SHAPES])
-def test_property_workbook_sheets(property_outputs: Dict[str, Path], shape: PropertyShape) -> None:
+def test_property_workbook_sheets(sample_property_outputs: Dict[str, Path], shape: PropertyShape) -> None:
     """Each property workbook has exactly the expected sheet tabs, in order."""
-    workbook_path = property_outputs[shape.slug] / shape.workbook
+    workbook_path = sample_property_outputs[shape.slug] / shape.workbook
     assert workbook_path.exists(), (
         f"{shape.slug} ({shape.kind_label}): expected workbook {shape.workbook} "
         f"was not produced at {workbook_path}."
@@ -471,14 +374,14 @@ _CSV_CASES: List[Tuple[str, str, List[str]]] = [
     ids=[f"{slug}:{csv_name}" for slug, csv_name, _ in _CSV_CASES],
 )
 def test_property_csv_columns(
-    property_outputs: Dict[str, Path],
+    sample_property_outputs: Dict[str, Path],
     slug: str,
     csv_name: str,
     expected_columns: List[str],
 ) -> None:
     """Each per-property CSV has exactly the locked columns, in order."""
     # Phase 8 / S3: per-property CSVs now live in the property's csv/ subfolder.
-    csv_path = property_outputs[slug] / CSV_SUBDIR / csv_name
+    csv_path = sample_property_outputs[slug] / CSV_SUBDIR / csv_name
     assert csv_path.exists(), (
         f"{slug}: expected CSV {csv_name} was not produced at {csv_path}."
     )
@@ -493,11 +396,11 @@ def test_property_csv_columns(
     )
 
 
-def test_portfolio_summary_csv_columns(portfolio_output: Path) -> None:
+def test_portfolio_summary_csv_columns(sample_pipeline_out: Path) -> None:
     """The portfolio rollup CSV has exactly the locked columns, in order."""
     # Phase 8 / S3: the rollup CSV now lives under a top-level csv/ subfolder;
     # portfolio_summary.xlsx still sits at the out root.
-    csv_path = portfolio_output / CSV_SUBDIR / "portfolio_summary.csv"
+    csv_path = sample_pipeline_out / CSV_SUBDIR / "portfolio_summary.csv"
     assert csv_path.exists(), (
         f"portfolio_summary.csv was not produced at {csv_path}."
     )
@@ -511,11 +414,11 @@ def test_portfolio_summary_csv_columns(portfolio_output: Path) -> None:
     )
 
 
-def test_portfolio_summary_workbook_sheet(portfolio_output: Path) -> None:
+def test_portfolio_summary_workbook_sheet(sample_pipeline_out: Path) -> None:
     """The portfolio rollup workbook has exactly two sheets: Portfolio and the
     per-currency totals.
     """
-    workbook_path = portfolio_output / "portfolio_summary.xlsx"
+    workbook_path = sample_pipeline_out / "portfolio_summary.xlsx"
     assert workbook_path.exists(), (
         f"portfolio_summary.xlsx was not produced at {workbook_path}."
     )
