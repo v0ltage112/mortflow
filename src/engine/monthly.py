@@ -468,9 +468,13 @@ def build_monthly_schedule(
     running_overpayment_cumulative = 0.0
 
     # Per-month frame build ----------------------------------------------------
+    # One pass over the prepared month rows builds the schedule rows and the
+    # interest posting dates together (the posting dates used to need a second
+    # walk of the same frame).
     rows = []
-    for _, r in months.iterrows():
-        ymkey = int(r.ym)
+    posting_dates = []
+    for rec in months.to_dict("records"):
+        ymkey = int(rec["ym"])
         pay = month_paid[ymkey]
         extra = month_extras[ymkey]
         lump = month_lumps[ymkey]
@@ -503,7 +507,7 @@ def build_monthly_schedule(
         # each rule's end_month). It is recognised only in months that carry a
         # modelled instalment: with no instalment there is nothing to overpay, so
         # it stays zero and never invents a phantom overpayment in a closed month.
-        agreed_overpayment = round(float(r.recurring_extra or 0.0), 2)
+        agreed_overpayment = round(float(rec["recurring_extra"] or 0.0), 2)
         overpayment = agreed_overpayment if contractual > 0.0 else 0.0
 
         # payment_unattributed (the Difference) is the explicit residual: whatever
@@ -518,7 +522,7 @@ def build_monthly_schedule(
         # does not reconcile to the agreed split within the dedicated tolerance.
         # Projected months never flag: they carry no bank debit to disagree with.
         overpayment_mismatch = bool(
-            r.has_actual_payment and abs(payment_unattributed) > payment_unattributed_ok_abs_eur
+            rec["has_actual_payment"] and abs(payment_unattributed) > payment_unattributed_ok_abs_eur
         )
 
         # ---------------- OVERPAYMENT-CAP ALLOWANCE (Phase 12 / S1) ----------------
@@ -567,8 +571,8 @@ def build_monthly_schedule(
 
         rows.append(dict(
             ym=ymkey,
-            month_start=r.month_start,
-            payment_date=r.pay_date,
+            month_start=rec["month_start"],
+            payment_date=rec["pay_date"],
             # Phase 7 / S4: the final attribution vocabulary. The agreed split
             # (contractual + overpayment + lump + difference) reconstructs
             # total_paid to the cent and is the canonical monthly view. The legacy
@@ -596,15 +600,15 @@ def build_monthly_schedule(
             interest_used=round(interest_used, 2),
             principal_paid=round(principal, 2),
             annual_rate=month_rate[ymkey],
-            bank_posted_interest_present=(float(r.actual_interest_amount or 0.0) > 0.0)
+            bank_posted_interest_present=(float(rec["actual_interest_amount"] or 0.0) > 0.0)
         ))
+        posting_dates.append(
+            rec["actual_interest_post_date"] if pd.notna(rec["actual_interest_post_date"]) else rec["eom"]
+        )
     monthly = pd.DataFrame(rows)
 
     # Posting date/year --------------------------------------------------------
-    monthly["posting_date"] = [
-        r.actual_interest_post_date if pd.notna(r.actual_interest_post_date) else r.eom
-        for _, r in months.iterrows()
-    ]
+    monthly["posting_date"] = posting_dates
     monthly["posting_year"] = pd.to_datetime(monthly["posting_date"]).dt.year
 
     # Add model month-end balance from events (last event in that month).
