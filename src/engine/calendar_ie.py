@@ -1,5 +1,6 @@
 # src/engine/calendar_ie.py
-"""Irish business-day calendar and payment-date convention adjuster.
+"""
+Irish business-day calendar and payment-date convention adjuster.
 
 Finance-readable summary
 ------------------------
@@ -38,11 +39,6 @@ short: a genuinely new or changed statutory holiday is edited into
 ``irish_bank_holidays`` below; a legitimate library-only one-off (or our
 deliberate Good Friday inclusion) is allow-listed in tools/verify_calendar.py.
 Any change here moves projected dates, so it requires a golden re-baseline.
-
-Phase 10 / S4 note: new module. Wiring the profile's payment_date_convention
-(modified_following) into the projected payment date is the one deliberate
-behaviour change of Phase 10; it moves the Property A golden once, which S4
-re-baselines.
 """
 
 from __future__ import annotations

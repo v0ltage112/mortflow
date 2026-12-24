@@ -39,6 +39,8 @@ import datetime as _dt
 
 import pandas as pd
 
+from .engine.helpers import try_ensure_date
+
 
 # ===========================================================================
 # Section: Shared constants and type aliases
@@ -68,22 +70,13 @@ KPIBundle = Dict[str, Optional[float]]
 def _to_date(x: Any) -> Optional[_dt.date]:
     """Coerce arbitrary objects into :class:`datetime.date` instances.
 
-    The conversion accepts ``None`` (returns ``None``), native ``date``
-    objects, and strings formatted as ``YYYY-MM-DD`` or ``YYYY/MM/DD``.  Any
-    other value results in ``None`` rather than raising, making downstream
-    consumers robust to unexpected user input.
+    Delegates to the shared lenient parser ``engine.helpers.try_ensure_date``
+    (the single home for this rule): ``None`` and missing CSV values return
+    ``None``, dates pass through, and anything unreadable degrades to ``None``
+    rather than raising, so downstream consumers stay robust to bad input.
     """
 
-    if x is None or (isinstance(x, float) and pd.isna(x)):
-        return None
-    if isinstance(x, _dt.date):
-        return x
-    try:
-        # Accept 'YYYY-MM-DD' or 'YYYY/MM/DD'.
-        s = str(x).replace("/", "-")
-        return _dt.datetime.strptime(s, "%Y-%m-%d").date()
-    except Exception:
-        return None
+    return try_ensure_date(x)
 
 
 def _payoff_date_from_events(events_df: Optional[pd.DataFrame]) -> Optional[_dt.date]:
@@ -164,7 +157,7 @@ def _kpis_from_monthly_only(monthly: pd.DataFrame) -> KPIBundle:
     k: KPIBundle = {}
     k["total_interest"] = _sum_or_zero(monthly, "interest_used")
     k["total_principal"] = _sum_or_zero(monthly, "principal_paid")
-    # Phase 7 / S4: the monthly schedule now carries the final attribution
+    # The monthly schedule now carries the final attribution
     # vocabulary; payment_amount and extra_amount are retired. Report the agreed
     # split instead. total_paid_all stays the conserved full debit by reading the
     # total_paid column directly (equal to the old base + extra + lump sum to the
@@ -222,7 +215,7 @@ def _next_payment_from_monthly(
     r = m.iloc[0]
     return {
         "next_payment_date": _to_date(r["_pdate"]),
-        # Phase 7 / S4: payment_amount is retired; the contractual instalment is
+        # Payment_amount is retired; the contractual instalment is
         # its direct successor as the "next scheduled payment" figure.
         "next_payment_amount": float(r["contractual"]),
     }
@@ -305,17 +298,17 @@ def compute_baseline_kpis(*args, **kwargs) -> KPIBundle:
     """
 
     # ------------------------------------------------------------------
-    # Phase 1 – Normalise positional/keyword arguments.
+    # – Normalise positional/keyword arguments.
     # ------------------------------------------------------------------
     inputs, monthly, events = _normalise_arguments(args, kwargs)
 
     # ------------------------------------------------------------------
-    # Phase 2 – Aggregate KPI values from the monthly schedule.
+    # – Aggregate KPI values from the monthly schedule.
     # ------------------------------------------------------------------
     kpis = _kpis_from_monthly_only(monthly)
 
     # ------------------------------------------------------------------
-    # Phase 3 – Optional enrichments sourced from inputs/events.
+    # – Optional enrichments sourced from inputs/events.
     # ------------------------------------------------------------------
     as_of = None
     if inputs is not None:

@@ -1,5 +1,6 @@
 # tools/baseline.py
-"""Baseline builder: freeze the contract-only mortgage schedule per property.
+"""
+Baseline builder: freeze the contract-only mortgage schedule per property.
 
 Finance-readable summary
 ------------------------
@@ -11,31 +12,13 @@ single cent. This tool builds that baseline for each enabled property in a
 portfolio (or for one property on its own) and writes the frozen CSVs plus a
 KPI sheet.
 
-Phase 6 / S5 note: a no-mortgage, owned-outright property has no loan and no
-actuals file, so there is nothing to baseline. Such a property is skipped here;
-its value over time is produced by the engine's valuation-only path and rolled
-up by tools/portfolio.py instead. Without this skip the loop would raise
-KeyError on the missing actuals path and take the whole run down with it.
-
-Phase 8 / S3 note: the three frozen baseline CSVs (``baseline_monthly.csv``,
-``baseline_reconcile.csv``, ``baseline_events_daily.csv``) are now written into
-the property's ``output.csv_subdir`` sub-folder (default ``csv``) rather than
-beside the KPI workbook, matching the engine's writer paths. The
-``baseline_kpis.xlsx`` and the ``baseline.effective.inputs.yaml`` snapshot stay
-at the property root. CSV contents are unchanged, so the golden master (which
-compares CSV values) stays green; only the paths moved.
-
-Phase 10 / S3 note: the strict-baseline sanitiser now also strips each
-contract's ``standing_overpayment``. When Property A was converted to the
-contracts schema in S2, its recurring +EUR200/month overpayment moved off the
-top-level ``overpay_rules`` and onto ``loan.contracts[].standing_overpayment``,
-so clearing ``overpay_rules`` alone no longer produced a contract-only strict
-baseline. Stripping the per-contract window restores exact equivalence with the
-pre-migration strict baseline (which stripped that same extra via
-``overpay_rules``). The legacy ``overpay_rules`` clear and the merge-off line are
-kept so a strict baseline of a still-legacy property (B/C) is unchanged. Note
-the golden master builds the baseline non-strict, so this change moves no locked
-fixture.
+Technical summary
+-----------------
+``main()`` accepts ``--portfolio`` (every enabled mortgage property) or
+``--inputs``/``--actuals`` (one property). ``_run_single`` optionally sanitises
+the overlays out of the config, persists the effective inputs beside the
+outputs for audit, runs the engine and writes the frozen CSVs plus the KPI
+workbook. A valuation-only property is skipped: it has no loan to baseline.
 
 Lender-profile note: the effective inputs are written under the output folder
 for audit and then reloaded from there. The loader is pointed at the original
@@ -56,18 +39,13 @@ import pandas as pd
 
 from src.engine import load_inputs, load_actuals, run_engine
 from src.engine.helpers import slugify
-from src.engine.schema import VALUATION_ONLY_KINDS
+# The canonical "no mortgage" test lives with the kind taxonomy, so the engine,
+# the tools and the test harness cannot drift apart on what it means.
+from src.engine.kinds import is_valuation_only_entry
 from src.metrics import compute_baseline_kpis
-# Phase 2 path resolver: output root and per-property paths come from the config
+# Path resolver: output root and per-property paths come from the config
 # layer instead of being assumed relative to the current working directory.
 from src.paths import resolve_out_dir, resolve_relative
-
-
-# Phase 6 / S5: property kinds that carry no mortgage. A baseline freezes the
-# contractual mortgage schedule, so a no-loan property has nothing to baseline.
-# The canonical set lives in src.engine.schema so the engine, the tools and the
-# tests cannot drift apart on what "no mortgage" means.
-_VALUATION_ONLY_KINDS = VALUATION_ONLY_KINDS
 
 
 # ---------------- utilities ----------------
@@ -98,12 +76,10 @@ def _is_valuation_only(p: dict) -> bool:
 
     Finance note: a baseline is the contract-only mortgage schedule. An
     owned-outright property has no loan, so it declares no `actuals` file and
-    there is nothing to freeze. A missing `actuals` line is the primary signal;
-    an explicit owned-outright kind is also accepted.
+    there is nothing to freeze. Delegates to the canonical
+    ``kinds.is_valuation_only_entry`` so every caller agrees.
     """
-    if not p.get("actuals"):
-        return True
-    return str(p.get("property_kind", "")).strip().lower() in _VALUATION_ONLY_KINDS
+    return is_valuation_only_entry(p)
 
 
 def _sanitize_for_strict_baseline(cfg: dict) -> dict:
@@ -111,13 +87,11 @@ def _sanitize_for_strict_baseline(cfg: dict) -> dict:
     Return a deep-copied inputs dict with every voluntary-overpayment overlay
     removed, so the run produces the contract-only baseline.
 
-    Phase 10 / S3: the recurring standing overpayment moved off the top-level
-    ``overpay_rules`` and onto each contract's ``standing_overpayment`` window
-    (``loan.contracts[].standing_overpayment``) when Property A was converted to
-    the contracts schema in S2. A strict baseline must therefore strip the
-    per-contract standing_overpayment as well, or the +EUR200/month extra would
-    leak into the "no overpayments" reference. This keeps the strict baseline
-    exactly equivalent to the pre-migration one (which stripped overpay_rules).
+    The recurring standing overpayment lives on each contract's
+    ``standing_overpayment`` window (``loan.contracts[].standing_overpayment``)
+    in the contracts schema, and in the top-level ``overpay_rules`` in the legacy
+    one. A strict baseline strips both, or the +EUR200/month extra would leak
+    into the "no overpayments" reference.
 
     What it removes:
     - Each contract's ``standing_overpayment`` (the new-schema recurring extra).
@@ -132,8 +106,8 @@ def _sanitize_for_strict_baseline(cfg: dict) -> dict:
     c = copy.deepcopy(cfg)
 
     # New-schema recurring extra: strip each contract's standing_overpayment.
-    # The extra now rides inside loan.contracts[].standing_overpayment (P10/S2),
-    # so removing the top-level overpay_rules alone no longer clears it.
+    # The extra rides inside loan.contracts[].standing_overpayment, so removing
+    # the top-level overpay_rules alone would not clear it.
     loan = c.get("loan")
     if isinstance(loan, dict):
         for contract in (loan.get("contracts") or []):
@@ -157,7 +131,7 @@ def _sanitize_for_strict_baseline(cfg: dict) -> dict:
 def _write_outputs(out_dir: Path, monthly, reconcile, events, csv_subdir: str) -> None:
     """Write the three frozen baseline CSVs into the property's csv/ sub-folder.
 
-    Phase 8 / S3: the baseline CSVs are demoted into ``csv_subdir`` (default
+    The baseline CSVs are demoted into ``csv_subdir`` (default
     "csv"), matching the engine writer paths, so a property folder shows the
     baseline_kpis.xlsx and the effective-inputs YAML at its root and the frozen
     CSVs under csv/. An empty csv_subdir restores the old flat layout. CSV
@@ -196,7 +170,7 @@ def _run_single(inputs_path: Path, actuals_path: Path, out_dir: Path, *, strict_
     actuals = load_actuals(actuals_path)
     monthly, reconcile, events = run_engine(inputs, actuals)
 
-    # Phase 8 / S3: route the frozen CSVs into the property's csv/ sub-folder
+    # Route the frozen CSVs into the property's csv/ sub-folder
     # (the knob the schema parsed onto inputs.output). The KPI workbook and the
     # effective-inputs YAML below stay at the property root.
     _write_outputs(out_dir, monthly, reconcile, events, inputs.output.csv_subdir)
@@ -242,7 +216,7 @@ def main():
         for p in _load_portfolio(args.portfolio):
             name = p.get("name", "property")
             kind = p.get("property_kind", "")
-            # Phase 6 / S5: a no-mortgage property has no actuals and no
+            # A no-mortgage property has no actuals and no
             # contractual schedule to freeze. Skip it here (the engine's
             # valuation-only path and tools/portfolio.py handle it) rather than
             # raising KeyError on the missing actuals path.

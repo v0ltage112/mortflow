@@ -1,5 +1,6 @@
 # src/engine/profile.py
-"""Lender profile loader and effective-dated rule resolver.
+"""
+Lender profile loader and effective-dated rule resolver.
 
 Finance-readable summary
 ------------------------
@@ -22,12 +23,6 @@ sample_lender.yaml). Resolution is by date: rule_on(anchor) returns the version
 with the greatest effective_from that is not after the anchor; money_market_on
 (quote_date) does the same over the rate series. Depends only on the stdlib,
 PyYAML, and helpers.ensure_date; it must never import schema.
-
-Phase 10 / S1 note: new module, introduced additively alongside the existing
-schema. Nothing in the engine consumes a resolved profile yet; load_inputs
-attaches one only when a loan carries a lender key, which no committed sample
-does until S2. See docs/lender_profile.md and docs/contract_data_model.md
-Section B.
 """
 
 from __future__ import annotations
@@ -115,14 +110,20 @@ class LenderProfile:
         charge.
         """
         anchor = ensure_date(anchor)
-        eligible = [rv for rv in self.rule_versions if rv.effective_from <= anchor]
-        if not eligible:
+        chosen: Optional[RuleVersion] = None
+        for rv in self.rule_versions:
+            # Latest effective_from that is not after the anchor wins.
+            if rv.effective_from <= anchor and (
+                chosen is None or rv.effective_from > chosen.effective_from
+            ):
+                chosen = rv
+        if chosen is None:
             earliest = min((rv.effective_from for rv in self.rule_versions), default=None)
             raise ValueError(
                 f"lender profile {self.lender_id!r} has no rule version effective "
                 f"on or before {anchor}; earliest is {earliest}"
             )
-        return max(eligible, key=lambda rv: rv.effective_from)
+        return chosen
 
     def money_market_on(self, quote_date: date) -> Optional[MoneyMarketRate]:
         """Return the money-market rates for a breakage quote date (latest as_of <= quote_date).
@@ -132,10 +133,12 @@ class LenderProfile:
         which case the breakage charge is 'not computable'.
         """
         quote_date = ensure_date(quote_date)
-        eligible = [mm for mm in self.money_market_rates if mm.as_of <= quote_date]
-        if not eligible:
-            return None
-        return max(eligible, key=lambda mm: mm.as_of)
+        chosen: Optional[MoneyMarketRate] = None
+        for mm in self.money_market_rates:
+            # Latest as_of that is not after the quote date wins.
+            if mm.as_of <= quote_date and (chosen is None or mm.as_of > chosen.as_of):
+                chosen = mm
+        return chosen
 
 
 def _parse_overpayment_cap(raw: Optional[dict]) -> Optional[OverpaymentCapRule]:

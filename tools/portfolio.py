@@ -1,5 +1,6 @@
 # tools/portfolio.py
-"""Portfolio runner: run the engine once per property and roll up a summary.
+"""
+Portfolio runner: run the engine once per property and roll up a summary.
 
 Finance-readable summary
 ------------------------
@@ -10,37 +11,13 @@ run by hand per property, and gathers one headline row per property into a CSV
 and a formatted Excel workbook. Every property is discovered from portfolio.yaml
 alone; adding or removing a property is a config change, never a code change.
 
-History
--------
-Phase 6 / S5 added the valuation-only branch for a no-mortgage property. Phase 8
-rebuilt the rollup (S2 moved slugify into the engine, S3 moved every CSV under a
-csv/ sub-folder, S4 locked the column set and sourced every column explicitly,
-S5 surfaced as_of_date as the first column). Phase 11 / S2 added an interim
-currency guard: Property C reports in PKR, and the rollup's property_value
-column is euro, so a non-euro value was left blank there rather than risk a
-mixed-currency sum.
-
-Phase 11 / S3 note: the interim guard is replaced with a permanent design. Two
-columns are added: currency (the property's reporting currency) and
-native_value (the property's value in that currency, always populated).
-property_value stays euro-only, blank for a non-euro property, so it can always
-be summed safely on its own. The only currency-safe total the runner produces
-is grouped by currency (see build_currency_totals), written to
-portfolio_totals_by_currency.csv and a second workbook sheet: the EUR row
-aggregates Property A and B; the PKR row is Property C alone. Engine maths is
-still untouched; this remains a read-and-aggregate layer only.
-
-Phase 12 / S2 note: the rollup surfaces the live-position overpayment-cap state
-for each mortgage property. Three columns are read straight off the current
-monthly snapshot row (the same row the other live figures use):
-overpayment_cap_allowance and overpayment_cap_headroom (both euro, taken from
-the monthly overpayment_cap_allowance_eur / overpayment_cap_headroom_eur
-columns) and overpayment_cap_flag (the ok / approaching / breached label the
-engine already computed, so the rollup never re-derives the threshold). They sit
-immediately after current_overpayment, moving the locked column set from 18 to
-21. A valuation-only property has no loan and so leaves all three blank (the
-reindex fills them). Engine maths is untouched; this stays a read-and-aggregate
-layer.
+Technical summary
+-----------------
+``main()`` reads the portfolio, runs the engine CLI once per enabled property,
+reads the per-property CSVs back to build one locked summary row (mortgage or
+valuation-only) and writes ``portfolio_summary.csv``, the per-currency totals
+CSV and the summary workbook. Aggregation and presentation only; it changes no
+modelled figure.
 """
 from __future__ import annotations
 import argparse
@@ -53,30 +30,30 @@ import pandas as pd
 import yaml
 from openpyxl.styles import Font
 
-from src.engine import load_inputs
+from src.engine import load_inputs_with_raw
 from src.metrics import compute_baseline_kpis
-# One canonical slugify lives in the engine (Phase 8 / S2), so the workbook
-# slug and this output-folder slug are produced by the same function.
-from src.engine.helpers import slugify
-# The canonical "no mortgage" kind set lives in the schema, so the engine, the
-# tools and the tests cannot drift apart on what a valuation-only property is.
-from src.engine.schema import VALUATION_ONLY_KINDS
-# Output root and per-property paths come from the config layer (Phase 2)
-# instead of being assumed relative to the current working directory.
+# One canonical slugify lives in the engine, so the workbook slug and this
+# output-folder slug are produced by the same function; the lenient date parser
+# is likewise shared with the KPI layer.
+from src.engine.helpers import slugify, try_ensure_date
+# The canonical "no mortgage" test lives with the kind taxonomy, so the engine,
+# the tools and the tests cannot drift apart on what a valuation-only property is.
+from src.engine.kinds import is_valuation_only_entry
+# The single implementation of "format named columns on a worksheet" lives in
+# the engine's report module, so this rollup and the engine workbook agree.
+from src.engine.report import format_columns
+# Output root and per-property paths come from the config layer instead of
+# being assumed relative to the current working directory.
 from src.paths import resolve_out_dir, resolve_relative
-
-# Kinds that carry no mortgage and therefore run the valuation-only path.
-_VALUATION_ONLY_KINDS = VALUATION_ONLY_KINDS
 
 # Default CSV sub-folder for the top-level portfolio rollup.
 DEFAULT_CSV_SUBDIR = "csv"
 
-# Locked final column order for the rollup (Phase 8 / S4, extended by S5's
-# as_of_date and Phase 11 / S3's currency + native_value). Adding a column
+# Locked final column order for the rollup. Adding a column
 # here is a deliberate, tested change; every row is reindexed onto this exact
 # list, so a row that omits a column (a valuation-only property has no loan
 # columns) is padded with a blank rather than silently shifting the others.
-# Phase 12 / S2: the three overpayment-cap columns are surfaced right after the
+# The three overpayment-cap columns are surfaced right after the
 # current overpayment, moving the lock from 18 to 21 columns.
 LOCKED_SUMMARY_COLUMNS = [
     "as_of_date",
@@ -89,7 +66,7 @@ LOCKED_SUMMARY_COLUMNS = [
     "payoff_date", "current_year_interest", "tax_deductible_interest",
 ]
 
-# Phase 11 / S3: column order for the per-currency totals file. One row per
+# Column order for the per-currency totals file. One row per
 # currency present among the enabled properties.
 CURRENCY_TOTALS_COLUMNS = [
     "currency", "property_count", "total_native_value", "total_current_balance",
@@ -137,18 +114,10 @@ def _to_date(value) -> Optional[_dt.date]:
     """Coerce a date-like value (date, Timestamp, or ISO string) to a date.
 
     Returns None for anything unreadable as a date, so every caller can treat a
-    missing or malformed date as 'unknown' rather than crashing.
+    missing or malformed date as 'unknown' rather than crashing. Delegates to
+    the shared lenient parser ``engine.helpers.try_ensure_date``.
     """
-    if value is None:
-        return None
-    if isinstance(value, _dt.datetime):
-        return value.date()
-    if isinstance(value, _dt.date):
-        return value
-    ts = pd.to_datetime(value, errors="coerce")
-    if pd.isna(ts):
-        return None
-    return ts.date()
+    return try_ensure_date(value)
 
 
 def _count_true(series: pd.Series) -> int:
@@ -174,13 +143,14 @@ def _is_eur_currency(currency) -> bool:
     return str(currency or "EUR").strip().upper() == "EUR"
 
 
-def _derive_as_of(csv_dir: Path, inputs_path: Path) -> Optional[_dt.date]:
+def _derive_as_of(csv_dir: Path, inputs_path: Path, raw: Optional[dict] = None) -> Optional[_dt.date]:
     """Return the deterministic 'as-of' date the current snapshot is taken at.
 
     Mirrors the engine CLI: start from the newest reconciled bank actual, then
     prefer a newer portal snapshot date from reconcile.snapshots when one
     exists. Returns None when neither source is available, and the caller
-    falls back to the final monthly row.
+    falls back to the final monthly row. ``raw`` is the already-parsed inputs
+    mapping when the caller has it; omitted, the file is read here.
     """
     as_of: Optional[_dt.date] = None
     reconcile_csv = csv_dir / "reconcile.csv"
@@ -190,10 +160,11 @@ def _derive_as_of(csv_dir: Path, inputs_path: Path) -> Optional[_dt.date]:
             rec = rec.dropna(subset=["model_balance"])
         if not rec.empty and "bank_date" in rec.columns:
             as_of = _to_date(rec["bank_date"].max())
-    try:
-        raw = yaml.safe_load(Path(inputs_path).read_text(encoding="utf-8"))
-    except Exception:
-        raw = {}
+    if raw is None:
+        try:
+            raw = yaml.safe_load(Path(inputs_path).read_text(encoding="utf-8"))
+        except Exception:
+            raw = {}
     snaps = ((raw or {}).get("reconcile") or {}).get("snapshots") or []
     snap_dates = [d for d in (_to_date(s.get("date")) for s in snaps) if d is not None]
     if snap_dates:
@@ -241,36 +212,19 @@ def _tax_deductible_for_year(csv_dir: Path, year: Optional[int]) -> Optional[flo
 
 # ---- XLSX formatting helpers (lightweight, values-only) ----------------------
 
-def _header_map(ws):
-    """Map each column header text to its 1-based column index."""
-    return {ws.cell(row=1, column=c).value: c for c in range(1, ws.max_column + 1)}
-
-
 def fmt_money(ws, col_name):
     """Apply a euro money format to a named column, if it is present."""
-    col = _header_map(ws).get(col_name)
-    if not col:
-        return
-    for r in range(2, ws.max_row + 1):
-        ws.cell(row=r, column=col).number_format = "\u20ac#,##0.00"
+    format_columns(ws, [(col_name, "\u20ac#,##0.00")])
 
 
 def fmt_pct(ws, col_name):
     """Apply a percent format to a named column, if it is present."""
-    col = _header_map(ws).get(col_name)
-    if not col:
-        return
-    for r in range(2, ws.max_row + 1):
-        ws.cell(row=r, column=col).number_format = "0.00%"
+    format_columns(ws, [(col_name, "0.00%")])
 
 
 def fmt_date(ws, col_name):
     """Apply an ISO date format to a named column, if it is present."""
-    col = _header_map(ws).get(col_name)
-    if not col:
-        return
-    for r in range(2, ws.max_row + 1):
-        ws.cell(row=r, column=col).number_format = "yyyy-mm-dd"
+    format_columns(ws, [(col_name, "yyyy-mm-dd")])
 
 
 def fmt_number(ws, col_name):
@@ -281,11 +235,7 @@ def fmt_number(ws, col_name):
     single money symbol would misstate the unit. The adjacent currency column
     carries the unit instead.
     """
-    col = _header_map(ws).get(col_name)
-    if not col:
-        return
-    for r in range(2, ws.max_row + 1):
-        ws.cell(row=r, column=col).number_format = "#,##0.00"
+    format_columns(ws, [(col_name, "#,##0.00")])
 
 
 def write_summary_xlsx(df: pd.DataFrame, path: Path, totals: Optional[pd.DataFrame] = None):
@@ -293,7 +243,7 @@ def write_summary_xlsx(df: pd.DataFrame, path: Path, totals: Optional[pd.DataFra
 
     This is the one-look portfolio sheet: bold header, autofilter, table
     stripes, and money / percent / date / number formats so the rolled-up
-    numbers read cleanly. Phase 11 / S3: when totals is given, a second
+    numbers read cleanly. When totals is given, a second
     "Totals by currency" sheet is added, so the EUR aggregate (Property A and
     B) and the PKR aggregate (Property C) are visible side by side without
     ever being added into one mixed-currency figure.
@@ -317,7 +267,7 @@ def write_summary_xlsx(df: pd.DataFrame, path: Path, totals: Optional[pd.DataFra
         except Exception:
             pass
 
-        # Phase 12 / S2: the two euro overpayment-cap columns join the money
+        # The two euro overpayment-cap columns join the money
         # set; overpayment_cap_flag is text and needs no number format.
         money_cols = [
             "current_balance", "property_value", "contractual_payment",
@@ -363,10 +313,9 @@ def _is_valuation_only(p: Dict) -> bool:
 
     A missing actuals line is the primary signal (it is what makes the engine
     omit the loan path); an explicit owned-outright kind is also accepted.
+    Delegates to the canonical ``kinds.is_valuation_only_entry``.
     """
-    if not p.get("actuals"):
-        return True
-    return str(p.get("property_kind", "")).strip().lower() in _VALUATION_ONLY_KINDS
+    return is_valuation_only_entry(p)
 
 
 def _finalize_currency_fields(row: Dict, currency) -> Dict:
@@ -423,20 +372,24 @@ def _mortgage_summary_row(
     kind: str,
     tax_enabled: bool,
     currency: str,
+    raw_cfg: Optional[dict] = None,
 ) -> Dict:
     """Build one locked portfolio-summary row for a mortgage-bearing property.
 
-    Phase 11 / S3: currency and native_value are added by
+    Currency and native_value are added by
     _finalize_currency_fields at the end, so a mortgage property is tagged the
     same way a valuation-only property is, rather than assuming euro silently.
 
-    Phase 12 / S2: the live-position overpayment-cap state is read straight off
+    The live-position overpayment-cap state is read straight off
     the current monthly snapshot row: overpayment_cap_allowance and
     overpayment_cap_headroom from the monthly euro columns, and
     overpayment_cap_flag as the label the engine already computed (the rollup
     never re-applies the threshold).
+
+    ``raw_cfg`` is the already-parsed inputs mapping when the caller has it, so
+    the snapshot lookup does not re-read the config file.
     """
-    as_of = _derive_as_of(csv_dir, inputs_path)
+    as_of = _derive_as_of(csv_dir, inputs_path, raw_cfg)
     current = _current_row(monthly, as_of)
 
     current_month = _to_date(current.get("month_start"))
@@ -501,7 +454,7 @@ def _mortgage_summary_row(
         "current_annual_rate": _cell("annual_rate"),
         "contractual_payment": _cell("contractual"),
         "current_overpayment": _cell("overpayment"),
-        # Phase 12 / S2: the live-position overpayment-cap state, read straight
+        # The live-position overpayment-cap state, read straight
         # off the current monthly snapshot row (the flag is computed once in the
         # engine, so the rollup only surfaces it).
         "overpayment_cap_allowance": _cell("overpayment_cap_allowance_eur"),
@@ -517,7 +470,7 @@ def _mortgage_summary_row(
     return _finalize_currency_fields(row, currency)
 
 
-def _derive_valuation_as_of(inputs_path: Path) -> Optional[_dt.date]:
+def _derive_valuation_as_of(inputs_path: Path, raw: Optional[dict] = None) -> Optional[_dt.date]:
     """Return the deterministic as-of date for a valuation-only property.
 
     A valuation-only property has no bank feed, so there is no observed
@@ -537,12 +490,13 @@ def _derive_valuation_as_of(inputs_path: Path) -> Optional[_dt.date]:
     past the date it was captured on. Deriving the date from config keeps the
     output reproducible on any machine on any day.
     """
-    try:
-        raw = yaml.safe_load(Path(inputs_path).read_text(encoding="utf-8"))
-    except Exception:
-        # A missing or malformed inputs file is not fatal here: the caller
-        # falls back to the final schedule row.
-        raw = {}
+    if raw is None:
+        try:
+            raw = yaml.safe_load(Path(inputs_path).read_text(encoding="utf-8"))
+        except Exception:
+            # A missing or malformed inputs file is not fatal here: the caller
+            # falls back to the final schedule row.
+            raw = {}
     raw = raw or {}
     # An explicit valuation.as_of_date wins; otherwise use the modelling horizon.
     as_of = _to_date((raw.get("valuation") or {}).get("as_of_date"))
@@ -561,11 +515,11 @@ def _valuation_summary_row(
 ) -> Dict:
     """Build one locked portfolio-summary row for a valuation-only property.
 
-    Phase 11 / S3: property_value is always set to the native figure here; the
-    S2 interim guard now lives entirely in _finalize_currency_fields, which
-    every row (mortgage or valuation-only) passes through the same way.
+    Property_value is always set to the native figure here; the currency guard
+    lives in _finalize_currency_fields, which every row (mortgage or
+    valuation-only) passes through the same way.
 
-    Phase 12 / S2: a valuation-only property has no loan, so the three
+    A valuation-only property has no loan, so the three
     overpayment-cap columns are simply omitted here and the reindex fills them
     blank, exactly like every other loan-only column.
 
@@ -636,7 +590,7 @@ def main():
         slug = p.get("out_dir") or slugify(name)
         out_dir = out_root / slug
 
-        prop_inputs = load_inputs(inputs_path)
+        prop_inputs, raw_cfg = load_inputs_with_raw(inputs_path)
         csv_subdir = prop_inputs.output.csv_subdir
         csv_dir = (out_dir / csv_subdir) if csv_subdir else out_dir
         currency = prop_inputs.output.currency
@@ -645,7 +599,7 @@ def main():
             run_engine_cli(inputs_path, None, out_dir)
             # Determinism (BACKLOG-001): the as-of date comes from the property's
             # own config, not the wall clock, so the rollup is reproducible.
-            val_as_of = _derive_valuation_as_of(inputs_path)
+            val_as_of = _derive_valuation_as_of(inputs_path, raw_cfg)
             rows.append(_valuation_summary_row(csv_dir, name, kind, tax_enabled, currency, val_as_of))
             continue
 
@@ -665,7 +619,8 @@ def main():
 
         rows.append(
             _mortgage_summary_row(
-                monthly, events, prop_inputs, csv_dir, inputs_path, name, kind, tax_enabled, currency
+                monthly, events, prop_inputs, csv_dir, inputs_path, name, kind, tax_enabled, currency,
+                raw_cfg=raw_cfg,
             )
         )
 

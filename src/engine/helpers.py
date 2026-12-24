@@ -1,5 +1,6 @@
 # src/engine/helpers.py
-"""Generic date and numeric helpers for the mortgage engine.
+"""
+Generic date and numeric helpers for the mortgage engine.
 
 Finance-readable summary
 ------------------------
@@ -19,23 +20,6 @@ Pure, mortgage-unaware functions: date normalisation, month arithmetic, an
 Excel-style PMT, the day-count divisor, the growth-input normaliser, and a
 filesystem slug. No project state lives here, which keeps the module a safe
 dependency-free leaf.
-
-Phase 5 / S1 note: this file was lifted verbatim out of the original
-``src/engine.py`` "Helpers" section. Behaviour is unchanged; only the module
-header, per-function finance notes, and the stderr status line were added.
-
-Phase 5 / S6 note: ``growth_to_decimal`` was added here as the single home for
-the whole-percent-vs-decimal rule that previously existed as three copies
-(``_growth_to_decimal`` in valuation.py, ``_to_dec`` inside
-``schema.load_inputs``, and an inline coercion in __main__.py). Behaviour is
-identical; the duplicates now call this one function.
-
-Phase 8 / S2 note: ``slugify`` was added here as the single home for the
-property-name-to-slug rule. The output folder name and the per-property
-workbook name (``<slug>_model.xlsx``) are now both derived from this one
-function, so the file and its folder can never disagree. The logic is identical
-to the slug that ``tools/portfolio.py`` used before, which is repointed to this
-one in the same session.
 """
 
 from __future__ import annotations
@@ -63,6 +47,40 @@ def ensure_date(x) -> date:
         return x.date()
     # Fall back to parsing an ISO yyyy-mm-dd string (YAML/CSV sourced value).
     return datetime.strptime(str(x), "%Y-%m-%d").date()
+
+
+def try_ensure_date(x) -> date | None:
+    """Return a :class:`datetime.date` for ``x``, or None when it cannot be read.
+
+    Finance note: the KPI layer and the portfolio rollup read dates out of CSVs
+    and configs where a missing or malformed value should read as "unknown"
+    rather than stop the run. This is the lenient sibling of ``ensure_date``
+    (which stays strict for the engine's own paths): it also accepts a
+    ``datetime``/pandas timestamp and a YYYY/MM/DD spelling, and degrades a bad
+    value to None instead of raising.
+
+    Technical note: the single home for the lenient rule that used to exist as
+    two private copies (``metrics._to_date`` and ``tools/portfolio._to_date``).
+    """
+    if x is None:
+        return None
+    if isinstance(x, datetime):
+        # datetime (and pandas' Timestamp) carry a time part; keep just the day.
+        return x.date()
+    if isinstance(x, date):
+        return x
+    # pandas hands a missing CSV value over as NaN; treat it as "unknown".
+    if isinstance(x, float) and pd.isna(x):
+        return None
+    try:
+        # Accept 'YYYY-MM-DD' or 'YYYY/MM/DD'.
+        return datetime.strptime(str(x).replace("/", "-"), "%Y-%m-%d").date()
+    except Exception:
+        pass
+    ts = pd.to_datetime(x, errors="coerce")
+    if pd.isna(ts):
+        return None
+    return ts.date()
 
 
 def ym_int(d: date) -> int:
