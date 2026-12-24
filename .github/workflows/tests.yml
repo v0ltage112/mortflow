@@ -24,5 +24,15 @@ jobs:
         run: pip install -r requirements.txt -r requirements-dev.txt
       - name: Lint with ruff
         run: ruff check .
-      - name: Run tests
-        run: python -m pytest
+      - name: Run tests with coverage
+        # tests/coverage holds a sitecustomize hook that starts coverage in every
+        # child interpreter the tests spawn (the real CLIs), so the report covers
+        # the whole product tree, not only what pytest imports directly. The
+        # report is informational for now: no --fail-under gate.
+        env:
+          PYTHONPATH: ${{ github.workspace }}/tests/coverage
+          COVERAGE_PROCESS_START: ${{ github.workspace }}/pyproject.toml
+        run: |
+          python -m pytest
+          python -m coverage combine
+          python -m coverage report -m
