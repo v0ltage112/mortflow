@@ -74,11 +74,10 @@ import sys
 from pathlib import Path
 
 import pandas as pd
-import yaml
 from openpyxl.styles import Font
 
 from .helpers import ensure_date, growth_to_decimal, slugify
-from .schema import load_inputs, load_actuals
+from .schema import load_actuals, load_inputs_with_raw
 from .simulate import run_engine
 # Phase 6 / S4: money_number_format turns the output.currency knob into the Excel
 # money mask; it defaults to the original euro mask for EUR.
@@ -131,7 +130,9 @@ def main():
     out_dir = resolve_out_dir(str(args.out) if args.out is not None else None)
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    inputs = load_inputs(args.inputs)
+    # One strict parse of the config feeds both the parsed Inputs and the raw
+    # mapping (portal snapshots, tax switches) used further down the run.
+    inputs, raw_cfg = load_inputs_with_raw(args.inputs)
 
     # Phase 6 / S3: a no-mortgage property has no loan schedule, reconcile, or
     # tax to run. Branch to the valuation-only path, which writes a minimal
@@ -142,7 +143,7 @@ def main():
         if not meta.valuation_enabled:
             # Mortgage off and valuation off means there is nothing to compute.
             ap.error("property has neither mortgage nor valuation enabled; nothing to run")
-        run_valuation_only(inputs, args.inputs, out_dir)
+        run_valuation_only(inputs, args.inputs, out_dir, raw_cfg=raw_cfg)
         # Completion line mirrors the mortgage path for consistent troubleshooting.
         print("[engine.__main__] CLI run complete", file=sys.stderr)
         return
@@ -176,7 +177,6 @@ def main():
                 diff_bal = model_bal_same - bank_bal
 
     # Optional: prefer a newer portal snapshot if present
-    raw_cfg = yaml.safe_load(Path(args.inputs).read_text(encoding="utf-8"))
     snaps = (raw_cfg.get("reconcile") or {}).get("snapshots") or []
     if snaps:
         latest = max(snaps, key=lambda s: ensure_date(s["date"]))

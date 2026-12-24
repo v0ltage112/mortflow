@@ -71,7 +71,7 @@ from openpyxl.styles import Font
 
 from .helpers import ensure_date, growth_to_decimal, slugify
 from .schema import Inputs, ValuationBlock
-from .valuation import property_value_on
+from .valuation import effective_value_blocks, property_value_on
 from .monthly import month_span
 # Phase 6 / S4: money_number_format turns the output.currency knob into the Excel
 # money mask; it defaults to the original euro mask for EUR.
@@ -223,13 +223,16 @@ def build_valuation_schedule(inputs: Inputs, anchor: _ValuationAnchor) -> pd.Dat
         else None
     )
 
+    # The value curve is built once and reused for every month in the series.
+    value_blocks = effective_value_blocks(anchor)
+
     rows = []
     for ms in months:
         row = dict(
             month_start=ms,
             ym=ms.year * 100 + ms.month,
             # Reuse the shared valuation maths; the anchor duck-types as Inputs.
-            property_value=round(property_value_on(anchor, ms), 2),
+            property_value=round(property_value_on(anchor, ms, value_blocks), 2),
         )
         # Phase 11 / S2: additive columns, only present when a cost basis is
         # configured, so a config without one keeps the original three columns.
@@ -374,22 +377,30 @@ def write_valuation_outputs(
                 ws for ws in wb._sheets if ws.title not in lead
             ]
 
-def run_valuation_only(inputs: Inputs, inputs_path: Path, out_dir: Path) -> pd.DataFrame:
+def run_valuation_only(
+    inputs: Inputs, inputs_path: Path, out_dir: Path, raw_cfg: Optional[dict] = None
+) -> pd.DataFrame:
     """Run the no-mortgage valuation-only path and write its outputs.
 
     Finance note: the single entry point the CLI calls for a no-mortgage
     property. It reads the value assumptions, builds the value-over-time series,
     and writes the CSV and workbook, then prints the same "Wrote outputs to:"
     line the mortgage path prints so any wrapper script behaves consistently.
+
+    ``raw_cfg`` is the already-parsed inputs mapping when the caller has it
+    (the CLI does, from its single strict read of the file); omitted, the file
+    is read here so a direct call keeps working unchanged.
     """
     # Plain-English progress line for troubleshooting (stderr only; never stdout).
     print("[engine.valuation_only] starting valuation-only run", file=sys.stderr)
 
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    # Re-read the raw YAML for the dedicated valuation block: the schema loader
-    # intentionally does not parse it (a no-mortgage file has no loan block).
-    raw_cfg = yaml.safe_load(Path(inputs_path).read_text(encoding="utf-8"))
+    if raw_cfg is None:
+        # Re-read the raw YAML for the dedicated valuation block: the schema
+        # loader intentionally does not parse it (a no-mortgage file has no
+        # loan block).
+        raw_cfg = yaml.safe_load(Path(inputs_path).read_text(encoding="utf-8"))
 
     anchor = _read_valuation_anchor(inputs, raw_cfg)
     schedule = build_valuation_schedule(inputs, anchor)

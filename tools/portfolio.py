@@ -53,7 +53,7 @@ import pandas as pd
 import yaml
 from openpyxl.styles import Font
 
-from src.engine import load_inputs
+from src.engine import load_inputs_with_raw
 from src.metrics import compute_baseline_kpis
 # One canonical slugify lives in the engine (Phase 8 / S2), so the workbook
 # slug and this output-folder slug are produced by the same function.
@@ -174,13 +174,14 @@ def _is_eur_currency(currency) -> bool:
     return str(currency or "EUR").strip().upper() == "EUR"
 
 
-def _derive_as_of(csv_dir: Path, inputs_path: Path) -> Optional[_dt.date]:
+def _derive_as_of(csv_dir: Path, inputs_path: Path, raw: Optional[dict] = None) -> Optional[_dt.date]:
     """Return the deterministic 'as-of' date the current snapshot is taken at.
 
     Mirrors the engine CLI: start from the newest reconciled bank actual, then
     prefer a newer portal snapshot date from reconcile.snapshots when one
     exists. Returns None when neither source is available, and the caller
-    falls back to the final monthly row.
+    falls back to the final monthly row. ``raw`` is the already-parsed inputs
+    mapping when the caller has it; omitted, the file is read here.
     """
     as_of: Optional[_dt.date] = None
     reconcile_csv = csv_dir / "reconcile.csv"
@@ -190,10 +191,11 @@ def _derive_as_of(csv_dir: Path, inputs_path: Path) -> Optional[_dt.date]:
             rec = rec.dropna(subset=["model_balance"])
         if not rec.empty and "bank_date" in rec.columns:
             as_of = _to_date(rec["bank_date"].max())
-    try:
-        raw = yaml.safe_load(Path(inputs_path).read_text(encoding="utf-8"))
-    except Exception:
-        raw = {}
+    if raw is None:
+        try:
+            raw = yaml.safe_load(Path(inputs_path).read_text(encoding="utf-8"))
+        except Exception:
+            raw = {}
     snaps = ((raw or {}).get("reconcile") or {}).get("snapshots") or []
     snap_dates = [d for d in (_to_date(s.get("date")) for s in snaps) if d is not None]
     if snap_dates:
@@ -423,6 +425,7 @@ def _mortgage_summary_row(
     kind: str,
     tax_enabled: bool,
     currency: str,
+    raw_cfg: Optional[dict] = None,
 ) -> Dict:
     """Build one locked portfolio-summary row for a mortgage-bearing property.
 
@@ -435,8 +438,11 @@ def _mortgage_summary_row(
     overpayment_cap_headroom from the monthly euro columns, and
     overpayment_cap_flag as the label the engine already computed (the rollup
     never re-applies the threshold).
+
+    ``raw_cfg`` is the already-parsed inputs mapping when the caller has it, so
+    the snapshot lookup does not re-read the config file.
     """
-    as_of = _derive_as_of(csv_dir, inputs_path)
+    as_of = _derive_as_of(csv_dir, inputs_path, raw_cfg)
     current = _current_row(monthly, as_of)
 
     current_month = _to_date(current.get("month_start"))
@@ -517,7 +523,7 @@ def _mortgage_summary_row(
     return _finalize_currency_fields(row, currency)
 
 
-def _derive_valuation_as_of(inputs_path: Path) -> Optional[_dt.date]:
+def _derive_valuation_as_of(inputs_path: Path, raw: Optional[dict] = None) -> Optional[_dt.date]:
     """Return the deterministic as-of date for a valuation-only property.
 
     A valuation-only property has no bank feed, so there is no observed
@@ -537,12 +543,13 @@ def _derive_valuation_as_of(inputs_path: Path) -> Optional[_dt.date]:
     past the date it was captured on. Deriving the date from config keeps the
     output reproducible on any machine on any day.
     """
-    try:
-        raw = yaml.safe_load(Path(inputs_path).read_text(encoding="utf-8"))
-    except Exception:
-        # A missing or malformed inputs file is not fatal here: the caller
-        # falls back to the final schedule row.
-        raw = {}
+    if raw is None:
+        try:
+            raw = yaml.safe_load(Path(inputs_path).read_text(encoding="utf-8"))
+        except Exception:
+            # A missing or malformed inputs file is not fatal here: the caller
+            # falls back to the final schedule row.
+            raw = {}
     raw = raw or {}
     # An explicit valuation.as_of_date wins; otherwise use the modelling horizon.
     as_of = _to_date((raw.get("valuation") or {}).get("as_of_date"))
@@ -636,7 +643,7 @@ def main():
         slug = p.get("out_dir") or slugify(name)
         out_dir = out_root / slug
 
-        prop_inputs = load_inputs(inputs_path)
+        prop_inputs, raw_cfg = load_inputs_with_raw(inputs_path)
         csv_subdir = prop_inputs.output.csv_subdir
         csv_dir = (out_dir / csv_subdir) if csv_subdir else out_dir
         currency = prop_inputs.output.currency
@@ -645,7 +652,7 @@ def main():
             run_engine_cli(inputs_path, None, out_dir)
             # Determinism (BACKLOG-001): the as-of date comes from the property's
             # own config, not the wall clock, so the rollup is reproducible.
-            val_as_of = _derive_valuation_as_of(inputs_path)
+            val_as_of = _derive_valuation_as_of(inputs_path, raw_cfg)
             rows.append(_valuation_summary_row(csv_dir, name, kind, tax_enabled, currency, val_as_of))
             continue
 
@@ -665,7 +672,8 @@ def main():
 
         rows.append(
             _mortgage_summary_row(
-                monthly, events, prop_inputs, csv_dir, inputs_path, name, kind, tax_enabled, currency
+                monthly, events, prop_inputs, csv_dir, inputs_path, name, kind, tax_enabled, currency,
+                raw_cfg=raw_cfg,
             )
         )
 
