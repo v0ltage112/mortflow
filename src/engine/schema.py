@@ -1,154 +1,81 @@
 # src/engine/schema.py
-"""Input schema and loaders for the mortgage engine.
+"""Input schema loaders for the mortgage engine.
 
 Finance-readable summary
 ------------------------
-This module defines the shape of the modelling inputs (the property, its loan,
-the rate path, any revaluations, and which modules apply) and reads them from
-the YAML config and the bank statement CSV. It runs right at the start of every
-model run. Nothing here does mortgage maths; its job is to turn the files an
-analyst edits into clean, typed numbers the engine can trust. If a field is
-mis-read here, every figure in the final Monthly, Reconcile, and Tax outputs
-would be wrong, so this layer is deliberately strict and explicit.
+This module turns the analyst-edited YAML config and the bank statement CSV into
+clean, typed values the engine can trust. It reads the property's identity and
+module switches, the loan and its rate agreements, the output switches and any
+payment-holiday windows, validates the parts that must not be guessed (a gap or
+overlap between rate contracts, a reversed holiday window, a duplicated YAML
+block), and resolves the lender profile. Nothing here does mortgage maths; if a
+field were mis-read the final figures would silently inherit the error, so this
+layer is deliberately strict and explicit.
 
 Technical summary
 -----------------
-Dataclasses ``RateBlock``, ``ValuationBlock``, ``PropertyMeta``, ``OutputConfig``,
-``PaymentHoliday`` and ``Inputs`` plus the ``load_inputs`` (YAML) and
-``load_actuals`` (CSV) loaders.
-
-Phase 5 / S1 note: lifted verbatim out of the original ``src/engine.py``
-\"Input schema\" section. Behaviour is unchanged; only the module header,
-per-function finance notes, and the stderr status line were added. Date and
-month helpers now come from ``.helpers`` instead of being defined alongside.
-
-Phase 5 / S6 note: the local ``_to_dec`` helper that lived inside
-``load_inputs`` was removed; growth normalisation now calls the shared
-``helpers.growth_to_decimal`` so the whole-percent-vs-decimal rule has one
-definition across the package. Behaviour is identical.
-
-Phase 6 / S2 note: added an explicit property *kind* and three independent
-module toggles (mortgage / tax / valuation) carried on ``PropertyMeta``. The
-loader now reads the previously ignored ``meta`` block, tolerates a missing
-``loan`` block when the mortgage module is off (no crash on an owned-outright
-property), and parses YAML through a strict loader that raises on duplicate
-mapping keys instead of silently keeping the last block. Behaviour is unchanged
-for a mortgage-on, tax-on investment property such as Property A.
-
-Phase 6 / S4 note: two previously ignored blocks are now read. The ``output``
-block is parsed into ``OutputConfig`` (write the workbook, write the CSVs,
-include the daily events, currency, locale) and the writer path honours it; the
-``bank.payment_holidays`` block is parsed and validated into ``PaymentHoliday``
-records but is *not yet applied* to the schedule (parse-and-defer). Every default
-reproduces the pre-S4 behaviour exactly: a file with no ``output`` block writes
-the same artefacts as before, with euro formatting, and a parsed-only payment-
-holiday window changes no figure, so Gandon's golden master stays green.
-Activating payment holidays is a separate, validated change with a golden
-re-baseline.
-
-Phase 8 / S3 note: ``OutputConfig`` gains a ``csv_subdir`` field (default
-\"csv\"). It names the sub-folder under each property's output directory that the
-engine writes every CSV into, leaving the headline ``<slug>_model.xlsx`` at the
-property root. Reading it here keeps the one parse point with the rest of the
-output knobs; the writer paths and the portfolio/baseline tools honour it. An
-empty string restores the previous flat layout. No modelled number changes; only
-the CSV paths move.
-
-Phase 10 / S1 note: additive introduction of the date-based contract schema
-(Section A of docs/contract_data_model.md) and the lender profile. New
-dataclasses ``FollowOn``, ``StandingOverpayment``, ``PaymentEvent``,
-``Contract`` and ``Loan`` are parsed alongside the legacy fields; ``Inputs`` is
-now a frozen dataclass with an explicit ``.copy()`` / ``.clone()`` and carries
-the new ``lender``, ``contracts``, ``loan_v2`` and ``profile`` fields. No engine
-code consumes the new fields yet (that begins in S2), so every current figure
-and the Gandon golden master stay byte-identical.
-
-Phase 10 / S2 note: ``load_inputs`` now sources the loan-level scalars from the
-new-schema keys when a ``contracts:`` array is present (``loan_v2`` resolved):
-``property_price`` from ``loan.property_value``, ``principal_at_drawdown`` from
-``loan.drawdown_amount``, ``known_first_payment`` from the first contract's
-``instalment``, and ``repayment_day_default`` from ``loan.repayment_day`` (via
-``_repayment_day_to_int``). Legacy files (no contracts) still read the old keys
-unchanged, so the still-legacy Property B/C samples and the Gandon golden stay
-byte-identical. The rate path and the recurring overpayment are consumed from
-the contracts by monthly.py / simulate.py; rate_blocks and overpay_rules stay
-empty for a converted file.
-
-Phase 10 / S3 note: the scalar ``overpayment_cap_pct`` is retired from
-``Inputs`` and its loader. It was dead code: read into ``Inputs`` (the legacy
-\"10% of the opening balance per year\") but never consumed for any output
-figure. The overpayment cap is now resolved from the lender profile per
-contract (``resolve_overpayment_cap_allowance`` / ``overpayment_cap_for_contract``:
-max(percent of the monthly instalment, EUR floor), using the rule in force on
-the contract's start_date, LP4/LP7), and the breakage-charge reference is wired
-from the profile (``resolve_breakage_reference``: the catalogued formula,
-flagged \"not computable\" when the external R%/R1% money-market rates are absent,
-LP5/LP6). Both are reference-only resolvers consumed by no output figure, so
-every current number and the golden master stay byte-identical. The sample files
-keep an inert ``overpayment_cap_pct`` key, which the loader now ignores.
+The public facade of the input layer. Re-exports the dataclasses from
+``models``, the kind taxonomy from ``kinds`` and the profile-derived resolvers
+from ``resolvers`` so every existing ``from src.engine.schema import ...``
+caller keeps working. Owns the loaders (``load_inputs``,
+``load_inputs_with_raw``, ``read_inputs_raw``, ``load_actuals``), the
+duplicate-key YAML loader, and the block parsers and validators behind them.
 """
 
 from __future__ import annotations
 
 import sys
-from dataclasses import dataclass, field, replace
 from datetime import date, timedelta
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
+from typing import List, Optional, Tuple
 
 import numpy as np
 import pandas as pd
 import yaml
 
 from .helpers import ensure_date, ym_int, growth_to_decimal, month_index
-from .profile import LenderProfile, resolve_lender_profile
-
-
-# --- Property kind taxonomy -------------------------------------------------
-# A property \"kind\" is plain-English shorthand for what a property is and which
-# parts of the model apply to it. It sets the default on/off state of the three
-# independent modules; any default can still be overridden per module in the
-# meta block. The three kinds modelled today:
-#   investment     : a let property. Mortgage on, rental tax on, valuation on.
-#   primary        : your own home with a mortgage. Mortgage on, tax off
-#                    (no rental return), valuation on.
-#   owned_outright : a property with no mortgage. Mortgage off, tax off,
-#                    valuation on (value tracking only).
-# The mapping is data, not branching logic, so adding a future kind is one line.
-KIND_DEFAULT_TOGGLES: Dict[str, Dict[str, bool]] = {
-    "investment":     {"mortgage": True,  "tax": True,  "valuation": True},
-    "primary":        {"mortgage": True,  "tax": False, "valuation": True},
-    "owned_outright": {"mortgage": False, "tax": False, "valuation": True},
-}
-
-# Friendly spellings map to a single canonical kind so a config can say
-# \"residence\" or \"BTL\" and still resolve to the right module defaults.
-_KIND_ALIASES: Dict[str, str] = {
-    "investment": "investment",
-    "btl": "investment",
-    "rental": "investment",
-    "let": "investment",
-    "primary": "primary",
-    "residence": "primary",
-    "ppr": "primary",
-    "home": "primary",
-    "owned_outright": "owned_outright",
-    "owned-outright": "owned_outright",
-    "outright": "owned_outright",
-    "owned": "owned_outright",
-}
-
-# A file with no kind (or only the legacy \"mode\") behaves as before: an
-# investment property with mortgage, tax, and valuation all on.
-DEFAULT_KIND = "investment"
-
-# The canonical set of kind spellings that mean "no mortgage". A valuation-only
-# property has no loan, so the baseline tool skips it and the portfolio runner
-# routes it to the valuation-only path. Defined once here so the engine, the
-# tools and the test harness can never drift apart on what "no mortgage" means.
-VALUATION_ONLY_KINDS: frozenset = frozenset(
-    {"owned_outright", "owned-outright", "outright", "owned"}
+from .kinds import (
+    DEFAULT_KIND,
+    KIND_DEFAULT_TOGGLES,
+    VALUATION_ONLY_KINDS,
+    _KIND_ALIASES,
 )
+from .models import (
+    Contract,
+    ContractualStep,
+    FollowOn,
+    Inputs,
+    Loan,
+    OutputConfig,
+    PaymentEvent,
+    PaymentHoliday,
+    PropertyMeta,
+    RateBlock,
+    StandingOverpayment,
+    ValuationBlock,
+)
+from .profile import LenderProfile, resolve_lender_profile
+from .resolvers import (
+    BreakageReference,
+    overpayment_cap_for_contract,
+    resolve_breakage_reference,
+    resolve_overpayment_cap_allowance,
+)
+
+__all__ = [
+    # kind taxonomy (re-exported from kinds)
+    "KIND_DEFAULT_TOGGLES", "DEFAULT_KIND", "VALUATION_ONLY_KINDS",
+    # input dataclasses (re-exported from models)
+    "RateBlock", "ContractualStep", "FollowOn", "StandingOverpayment", "PaymentEvent",
+    "Contract", "Loan", "ValuationBlock", "PropertyMeta", "OutputConfig",
+    "PaymentHoliday", "Inputs",
+    # loaders
+    "read_inputs_raw", "load_inputs_with_raw", "load_inputs", "load_actuals",
+    # profile-derived resolvers (re-exported from resolvers)
+    "BreakageReference", "resolve_overpayment_cap_allowance",
+    "overpayment_cap_for_contract", "resolve_breakage_reference",
+]
+
 
 # Phase 6 / S4: recognised payment-holiday modes. Parsed and validated but not
 # yet applied to the schedule (parse-and-defer), so a typo is caught early while
@@ -160,281 +87,6 @@ _VALID_PAYMENT_HOLIDAY_MODES = {"interest_only", "full_deferral"}
 # quoted boolean the same way (REVIEW-013).
 _TRUTHY_STRINGS = {"1", "true", "yes", "on"}
 _FALSY_STRINGS = {"0", "false", "no", "off", ""}
-
-
-@dataclass
-class RateBlock:
-    """Continuous rate assumption for a span of model months.
-
-    Finance note: each block says \"from month X to month Y the annual rate is
-    Z\". Together the blocks are the loan's interest-rate path, which drives both
-    accrued interest and any payment recalculation at a refix.
-    """
-
-    start_month: int       # 1-based from drawdown
-    end_month: int
-    annual_rate: float     # decimal p.a., e.g. 0.0365
-    kind: str              # 'fixed' or 'variable' (informational)
-
-
-@dataclass
-class ContractualStep:
-    """One agreed contractual instalment, effective from a model month.
-
-    Finance note: the contractual ladder generalises the single
-    ``known_first_payment`` into a list of agreed instalments, one per
-    contractual step (drawdown, then each refix the bank has confirmed). Each
-    step says \"from this model month the agreed monthly instalment is this euro
-    amount\". Steps the bank has not confirmed yet are simply left out of the
-    ladder, and the engine keeps falling back to the recalculated model PMT,
-    which is clearly a projection rather than an agreed figure. This is the
-    agreed-terms source of truth that the Phase 7 payment attribution reconciles
-    the observed bank debit against; on its own it changes no modelled number.
-    """
-
-    start_month: int        # 1-based model month from drawdown this step applies from
-    amount: float           # agreed contractual instalment in euro
-    source: str = "agreed"  # 'agreed' (bank-confirmed) | 'projection' (model PMT fallback)
-
-
-# --- Phase 10 / S1: date-based contract model (additive) ---
-# Section A of docs/contract_data_model.md replaces the month-number rate model
-# with a date-based contracts array: loan-level facts (one drawdown of new money)
-# separated from contract-level facts (a sequence of rate agreements). As of
-# Phase 10 / S2 the rate path and the recurring overpayment are consumed from
-# these shapes; the legacy fields remain as the fallback for un-migrated files.
-
-@dataclass
-class FollowOn:
-    """A directional roll-to rate for after a contract's fixed period (A2).
-
-    Finance note: non-binding. Projections past a contract's end_date use it
-    only as a clearly flagged provisional assumption; adding a refix contract
-    supersedes it.
-    """
-
-    rate: Optional[float] = None
-    rate_type: str = "variable"
-    basis: str = ""
-    indicative: bool = True
-    note: str = ""
-
-
-@dataclass
-class StandingOverpayment:
-    """A recurring voluntary overpayment window attached to a contract (A3)."""
-
-    amount: float
-    start_date: date
-    end_date: Optional[date] = None
-    note: str = ""
-
-
-@dataclass
-class PaymentEvent:
-    """A date-based, contract-scoped payment event (A4).
-
-    Finance note: covers a payment break (interest-only plus capitalise) and a
-    formalised part-capital instalment increase (contractual, not an
-    overpayment).
-    """
-
-    type: str                       # payment_holiday | part_capital_increase | ...
-    start_date: date
-    end_date: Optional[date] = None
-    treatment: str = ""             # interest_only | capitalise | instalment_increase
-    amount: Optional[float] = None
-    note: str = ""
-
-
-@dataclass
-class Contract:
-    """One rate agreement over a loan's life (Section A Contract object).
-
-    Finance note: a fixed period plus a directional follow-on. A refix advances
-    no new money, so it is a new Contract on the same loan. instalment is the
-    contractual monthly repayment; None means the engine derives it via PMT.
-    """
-
-    id: str
-    start_date: date
-    end_date: Optional[date] = None
-    rate: float = 0.0
-    rate_type: str = "fixed"
-    instalment: Optional[float] = None
-    follow_on: Optional[FollowOn] = None
-    standing_overpayment: Optional[StandingOverpayment] = None
-    payment_events: List[PaymentEvent] = field(default_factory=list)
-    overpayment_cap_override: Optional[dict] = None
-    breakage_override: Optional[dict] = None
-
-
-@dataclass
-class Loan:
-    """Loan-level facts for the new schema: one drawdown of new money (Section A).
-
-    Finance note: money advanced is a loan fact; the rate agreements over time
-    are the contracts. A property has exactly one loan and one or more
-    contracts.
-    """
-
-    property_id: str
-    lender: str
-    drawdown_amount: float
-    drawdown_date: date
-    total_term_months: int
-    property_value: float
-    contracts: List[Contract] = field(default_factory=list)
-    maturity_date: Optional[date] = None
-    repayment_day: Optional[str] = None   # int-as-value or 'month_end'; projected dates only
-    property_growth_pa: float = 0.0
-
-
-@dataclass
-class ValuationBlock:
-    """A user-specified revaluation of the property.
-
-    Finance note: a valuation block pins a new property value and growth rate
-    from a given date (for example a surveyor revaluation at a refix). It feeds
-    the property value and therefore the loan-to-value figures.
-    """
-
-    start: date          # effective date of new base valuation
-    base_value: float    # the revalued amount from which growth applies
-    growth_pa: float     # decimal p.a. (0.01 => 1%)
-
-
-@dataclass
-class PropertyMeta:
-    """Identity and module switches for one property.
-
-    Finance note: this answers \"which property is this, and which parts of the
-    model run for it\". The kind sets sensible defaults (a let property runs the
-    rental-tax module, your own home does not); the three toggles let you flip a
-    single module without changing the kind.
-    """
-
-    property_id: str          # stable folder-style id, e.g. 'property-a'
-    name: str                 # human label, e.g. 'Property A'
-    kind: str                 # canonical: investment | primary | owned_outright
-    mortgage_enabled: bool    # run the loan schedule and reconcile
-    tax_enabled: bool         # run the Form 11 rental-tax module
-    valuation_enabled: bool   # track property value (and LTV when a loan exists)
-
-
-@dataclass
-class OutputConfig:
-    """Which output artefacts to write and how to format money.
-
-    Finance note: these switches decide what the run leaves on disk and how
-    currency is shown. They do not change a single modelled figure; they only
-    gate which files appear, which currency symbol the workbook uses, and which
-    sub-folder the CSVs land in. The defaults match what the engine wrote before
-    these knobs were honoured, so an unchanged config produces an unchanged set
-    of files (bar the Phase 8 csv/ sub-folder, which is the new default layout).
-    """
-
-    write_excel: bool = True            # write the .xlsx workbook
-    write_csv: bool = True              # write the .csv artefacts
-    include_daily_events: bool = True   # include the daily events sheet + events_daily.csv
-    currency: str = "EUR"               # ISO code; selects the workbook money symbol
-    locale: str = "en_IE"               # locale tag; recorded (see note below)
-    # Phase 8 / S3: sub-folder under each property's output directory that every
-    # CSV is written into; the headline .xlsx stays at the property root. Default
-    # \"csv\" gives <slug>_model.xlsx + csv/. An empty string (or null) restores the
-    # flat layout with the CSVs beside the workbook.
-    csv_subdir: str = "csv"
-
-
-@dataclass
-class PaymentHoliday:
-    """A bank payment-holiday window (parsed and validated, not yet applied).
-
-    Finance note: a payment holiday is a period where the borrower pays reduced
-    or no instalments and unpaid interest may be capitalised. Activating one
-    changes the early-month figures and therefore the locked golden master, so
-    Phase 6 deliberately only reads and validates the block. Turning it into
-    real schedule behaviour is a separate, validated, re-baselined change.
-    """
-
-    start: date          # first day of the holiday window
-    end: date            # last day of the holiday window (inclusive)
-    mode: str            # 'interest_only' | 'full_deferral'
-    capitalise: bool     # whether unpaid interest is added to the balance
-
-
-@dataclass(frozen=True)
-class Inputs:
-    """Canonical representation of the YAML modelling configuration.
-
-    Finance note: this is the single, validated picture of the property the
-    engine runs on (price, principal, term, payment day, rate path, overpayment
-    rules, and which modules apply). Every reported number is derived from these
-    fields.
-    """
-
-    property_price: float
-    principal_at_drawdown: float
-    drawdown_date: date
-    total_term_months: int
-    first_payment_date: date
-    known_first_payment: float
-    repayment_day_default: int
-    property_growth_pa: float           # decimal (0.01 -> 1% p.a.). If >1, treated as %
-    rate_blocks: List[RateBlock]
-    strategy_at_refix: str              # 'RecalculatePayment' | 'TermReduction'
-    overpay_rules: List[dict]           # standing extras (by start month)
-    lump_sums: List[dict]               # exact-date one-offs: {date, amount}
-    modelling_end_date: Optional[date]
-    day_count: str = "ACT/365"
-    # Phase 2: how to treat recurring extras when there *is* a bank payment line that month.
-    # \"true\"  -> assume extra included in the bank Payment (suppress separate Extra)
-    # \"false\" -> always post a separate Extra
-    # \"auto\"  -> behave like \"true\" (default)
-    merge_extra_mode: str = "auto"
-    # Optional; overrides simple growth if provided.
-    valuation_blocks: List[ValuationBlock] = field(default_factory=list)
-    reconcile_ok_abs_eur: float = 0.01
-    posting_order: str = "debit_then_post"  # 'debit_then_post' | 'post_then_debit'
-    # Phase 6 / S2: identity + module toggles. Optional default keeps the
-    # dataclass field order valid; load_inputs always populates it.
-    meta: Optional[PropertyMeta] = None
-    # Phase 6 / S4: output artefact switches + currency/locale. Optional default
-    # keeps the dataclass field order valid; load_inputs always populates it.
-    output: OutputConfig = field(default_factory=OutputConfig)
-    # Phase 6 / S4: parsed-and-validated payment-holiday windows. Not applied to
-    # the schedule yet (parse-and-defer); kept so a future phase can activate it.
-    payment_holidays: List[PaymentHoliday] = field(default_factory=list)
-    # Phase 7 / S1: the agreed contractual ladder and the dedicated tolerance for
-    # the payment-level Difference column. Both are optional with behaviour-
-    # preserving defaults: an empty ladder means the engine keeps using
-    # known_first_payment and the RecalculatePayment fallback exactly as before,
-    # and the tolerance is unused until S3 emits the column.
-    contractual_ladder: List[ContractualStep] = field(default_factory=list)
-    payment_unattributed_ok_abs_eur: float = 0.01
-
-    # --- NEW in Phase 10 / S1: append after the last existing field ---
-    # The new date-based contract schema and the resolved lender profile,
-    # parsed additively. Defaults keep legacy files (no `contracts:` key)
-    # byte-identical: no contracts, no loan_v2, no profile.
-    lender: Optional[str] = None
-    contracts: List[Contract] = field(default_factory=list)
-    loan_v2: Optional[Loan] = None
-    profile: Optional[LenderProfile] = None
-
-    def copy(self, **changes) -> "Inputs":
-        """Return a new Inputs with the given fields replaced (frozen-safe clone).
-
-        Finance note: Inputs is immutable (a frozen dataclass), so scenario work
-        never mutates the baseline in place. ``inputs.copy(merge_extra_mode=...)``
-        returns an independent Inputs with just those fields changed; the
-        original is untouched. ``.clone()`` is an alias. Design decision #5 and
-        the foundation for the Phase 14 clone-and-perturb scenarios.
-        """
-        return replace(self, **changes)
-
-    # Alias so either name reads naturally at the call site.
-    clone = copy
 
 
 def _as_bool(value, default: bool = False, strict: bool = False) -> bool:
@@ -1196,128 +848,3 @@ def load_actuals(csv_path: Path) -> pd.DataFrame:
     if "run_balance" not in df.columns:
         df["run_balance"] = np.nan
     return df
-
-
-# =====================================================================
-# Phase 10 / S3: profile-derived overpayment cap and breakage reference
-# =====================================================================
-# The scalar overpayment_cap_pct is retired (see the module note). These
-# resolvers read the going-forward cap allowance and breakage-charge reference
-# from the lender profile. Both are reference-only: no output figure consumes
-# them, so the golden master stays byte-identical. They live here, next to the
-# schema that carries the resolved profile and contracts, so there is a single
-# place that turns the profile rulebook into per-contract figures.
-
-
-def resolve_overpayment_cap_allowance(
-    profile: Optional[LenderProfile],
-    instalment: Optional[float],
-    anchor: Optional[date],
-) -> Optional[float]:
-    """Return the per-payment voluntary-overpayment allowance in euro, or None.
-
-    Finance note: the retired scalar cap (the legacy \"10% of the opening balance
-    per year\") is replaced by the lender profile's overpayment_cap rule in force
-    on ``anchor`` (LP4/LP7). For the BOI-style rule this is
-    ``max(percent * monthly instalment, floor_eur)``, assessed per payment. The
-    result is a reference figure only; no output number consumes it.
-
-    Returns None when the allowance cannot be resolved: no profile, no anchor,
-    no instalment (the allowance is a fraction of the monthly repayment), no cap
-    rule in force, or a basis this engine does not model. Returning None rather
-    than 0.0 keeps \"unknown\" distinct from \"no headroom\".
-    """
-    if profile is None or anchor is None or instalment is None:
-        return None
-    try:
-        rule = profile.rule_on(ensure_date(anchor))
-    except ValueError:
-        # No rule version in force on or before the anchor: treat as unresolved
-        # rather than raising, since this is reference-only wiring.
-        return None
-    cap = rule.overpayment_cap
-    if cap is None or cap.basis != "percent_of_monthly_repayment":
-        return None
-    percent = cap.percent or 0.0
-    floor = cap.floor_eur or 0.0
-    return max(percent * float(instalment), floor)
-
-
-def overpayment_cap_for_contract(
-    profile: Optional[LenderProfile], contract: Optional[Contract]
-) -> Optional[float]:
-    """Return the overpayment-cap allowance for one contract, anchored on its start.
-
-    Finance note: LP7 anchors the cap on the contract period, so the allowance
-    uses the rule in force on the contract's ``start_date`` applied to that
-    contract's monthly ``instalment``. Returns None when the contract states no
-    instalment or the profile cannot resolve a rule. Reference-only.
-    """
-    if contract is None:
-        return None
-    return resolve_overpayment_cap_allowance(profile, contract.instalment, contract.start_date)
-
-
-@dataclass
-class BreakageReference:
-    """A resolved early-repayment-charge reference for a contract (LP5/LP6).
-
-    Finance note: the breakage charge follows the lender's catalogued formula
-    (BOI: ``principal_x_rate_differential_x_remaining_years``). The rate
-    differential needs two external money-market rates, R% (funding) and R1%
-    (deposit), resolved on the breakage-quote date. When the profile carries no
-    formula, or those rates are absent on the quote date, the charge is flagged
-    ``computable = False`` (\"not computable\") rather than guessed. This is a
-    reference only: no output figure consumes it.
-    """
-
-    formula: Optional[str]
-    computable: bool
-    funding_rate: Optional[float] = None   # R%
-    deposit_rate: Optional[float] = None   # R1%
-    note: str = ""
-
-
-def resolve_breakage_reference(
-    profile: Optional[LenderProfile],
-    anchor: Optional[date],
-    quote_date: Optional[date] = None,
-) -> Optional[BreakageReference]:
-    """Return the breakage-formula reference for a contract, or None.
-
-    Finance note: reads the breakage formula from the rule in force on the
-    contract ``anchor`` (LP5) and the external R%/R1% money-market rates on the
-    breakage ``quote_date`` (LP6). The charge is \"not computable\"
-    (``computable = False``) when the profile carries no breakage formula, no
-    quote date is supplied, or the money-market rates are absent on that date;
-    docs/lender_profile.md states R%/R1% are external and nullable. Returns None
-    only when there is no profile or no anchor to resolve against. Reference-only.
-    """
-    if profile is None or anchor is None:
-        return None
-    try:
-        rule = profile.rule_on(ensure_date(anchor))
-    except ValueError:
-        return None
-    breakage = rule.breakage
-    if breakage is None or not breakage.formula:
-        return BreakageReference(
-            formula=(breakage.formula if breakage is not None else None),
-            computable=False,
-            note="not computable: the lender profile carries no breakage formula",
-        )
-    quote = ensure_date(quote_date) if quote_date is not None else None
-    mm = profile.money_market_on(quote) if quote is not None else None
-    if mm is None or mm.funding_rate is None or mm.deposit_rate is None:
-        return BreakageReference(
-            formula=breakage.formula,
-            computable=False,
-            note="not computable: external R%/R1% money-market rates absent on the quote date",
-        )
-    return BreakageReference(
-        formula=breakage.formula,
-        computable=True,
-        funding_rate=mm.funding_rate,
-        deposit_rate=mm.deposit_rate,
-        note="",
-    )

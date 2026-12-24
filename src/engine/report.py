@@ -42,6 +42,7 @@ from __future__ import annotations
 
 import zlib
 from datetime import date, timedelta
+from pathlib import Path
 from typing import Dict, Optional
 
 import pandas as pd
@@ -49,7 +50,7 @@ from openpyxl.styles import Alignment, Font
 from openpyxl.utils import get_column_letter
 from openpyxl.worksheet.table import Table, TableStyleInfo
 
-from .helpers import day_count_divisor, month_index
+from .helpers import day_count_divisor, month_index, slugify
 from .schema import Inputs
 from .monthly import rate_lookup_for
 
@@ -92,7 +93,7 @@ def money_number_format(currency: Optional[str]) -> str:
 # XLSX helpers (tables + number formats)
 # =====================================================================
 
-def _add_table(ws, name_hint="Tbl"):
+def add_table(ws, name_hint="Tbl"):
     """Convert an entire worksheet into an Excel table if it has data.
 
     Finance note: turning each sheet into a proper Excel table is purely
@@ -116,7 +117,7 @@ def _add_table(ws, name_hint="Tbl"):
     ws.add_table(tbl)
 
 
-def _format_sheet(ws, money_cols=None, pct_cols=None, date_cols=None, freeze=True, money_format=DEFAULT_MONEY_FORMAT):
+def format_sheet(ws, money_cols=None, pct_cols=None, date_cols=None, freeze=True, money_format=DEFAULT_MONEY_FORMAT):
     """Apply consistent formatting to a worksheet in-place.
 
     Finance note: this only controls how numbers look (money, percent, dates) and
@@ -159,6 +160,97 @@ def _format_sheet(ws, money_cols=None, pct_cols=None, date_cols=None, freeze=Tru
     for c in range(1, ws.max_column + 1):
         header = ws.cell(row=1, column=c).value or ""
         ws.column_dimensions[get_column_letter(c)].width = min(max(10, len(str(header)) + 2), 28)
+
+
+# Earlier code and docs called these helpers with a leading underscore; the
+# aliases keep those call sites working.
+_add_table = add_table
+_format_sheet = format_sheet
+
+
+# =====================================================================
+# Shared workbook / CSV writer helpers
+# =====================================================================
+# The mortgage CLI and the valuation-only path both write a <slug>_model.xlsx
+# workbook at the property root, CSVs under the configured sub-folder (default
+# "csv"), and a headline Summary sheet built from (label, value) pairs that
+# leads the workbook. These helpers hold that shared shape once, so the two
+# writers cannot drift apart.
+
+def workbook_name_for(inputs: Inputs, out_dir: Path) -> str:
+    """Return the per-property workbook file name, ``<slug>_model.xlsx``.
+
+    Finance note: each property gets its own clearly named workbook, derived
+    from the same slug its output folder uses (for example 'Property A' ->
+    'property-a_model.xlsx'), rather than one generic file name. A config with
+    no property name falls back to the output folder's name, then to
+    'property'.
+    """
+    meta_name = inputs.meta.name if (inputs.meta and inputs.meta.name) else None
+    slug = slugify(meta_name) if meta_name else (slugify(out_dir.name) or "property")
+    return f"{slug}_model.xlsx"
+
+
+def csv_output_dir(out_dir: Path, csv_subdir: str) -> Path:
+    """Return the folder the CSV artefacts go in.
+
+    Finance note: every CSV sits under the configured sub-folder (default
+    'csv') so a property folder shows the headline workbook plus a tidy csv/
+    folder. An empty sub-folder name restores the flat layout with the CSVs
+    beside the workbook. The caller creates the folder.
+    """
+    return (out_dir / csv_subdir) if csv_subdir else out_dir
+
+
+def promote_leading_sheets(wb, lead) -> None:
+    """Move the named sheets to the front, keeping every other sheet in place.
+
+    Finance note: purely cosmetic tab order - the Summary and Valuation views
+    lead the workbook so a reviewer sees the headline figures first. No value
+    or formula is touched.
+    """
+    wb._sheets = [wb[t] for t in lead if t in wb.sheetnames] + [
+        ws for ws in wb._sheets if ws.title not in lead
+    ]
+
+
+def add_summary_sheet(
+    wb,
+    rows,
+    *,
+    money_keys=(),
+    pct_keys=(),
+    date_keys=(),
+    money_format: str = DEFAULT_MONEY_FORMAT,
+    label_width: int = 28,
+    value_width: int = 28,
+):
+    """Add the headline Metric/Value worksheet built from (label, value) rows.
+
+    Finance note: the Summary sheet is the one-look page a reviewer reads first.
+    This writes the label/value rows and formats the cells the caller names as
+    money, percent or date, so the sheet reads consistently whichever path
+    produced it. Formatting only; no figure is changed here.
+    """
+    ws = wb.create_sheet("Summary")
+    ws.append(["Metric", "Value"])
+    for label, value in rows:
+        ws.append([label, value])
+    ws.freeze_panes = "A2"
+    ws["A1"].font = Font(bold=True)
+    ws["B1"].font = Font(bold=True)
+    for r in range(2, ws.max_row + 1):
+        key = ws.cell(row=r, column=1).value
+        cell = ws.cell(row=r, column=2)
+        if key in money_keys:
+            cell.number_format = money_format
+        if key in pct_keys:
+            cell.number_format = "0.00%"
+        if key in date_keys:
+            cell.number_format = "yyyy-mm-dd"
+    ws.column_dimensions["A"].width = label_width
+    ws.column_dimensions["B"].width = value_width
+    return ws
 
 
 # =====================================================================

@@ -67,15 +67,22 @@ from typing import List, Optional
 
 import pandas as pd
 import yaml
-from openpyxl.styles import Font
 
-from .helpers import ensure_date, growth_to_decimal, slugify
+from .helpers import ensure_date, growth_to_decimal
 from .schema import Inputs, ValuationBlock
 from .valuation import effective_value_blocks, property_value_on
 from .monthly import month_span
-# Phase 6 / S4: money_number_format turns the output.currency knob into the Excel
-# money mask; it defaults to the original euro mask for EUR.
-from .report import _add_table, _format_sheet, money_number_format
+# Shared writer shapes (workbook name, CSV folder, Summary sheet, tab order)
+# live in report.py so the mortgage path and this path cannot drift apart.
+from .report import (
+    add_summary_sheet,
+    add_table,
+    csv_output_dir,
+    format_sheet,
+    money_number_format,
+    promote_leading_sheets,
+    workbook_name_for,
+)
 
 @dataclass
 class _ValuationAnchor:
@@ -275,22 +282,15 @@ def write_valuation_outputs(
     out_cfg = inputs.output
     money_fmt = money_number_format(out_cfg.currency)
 
-    # Phase 8 / S2: name the workbook from the property slug, the same slug the
-    # output folder uses (via helpers.slugify), so a valuation-only property
-    # produces <slug>_model.xlsx (for example property-c_model.xlsx) instead of a
-    # generic valuation_outputs.xlsx. Fall back to the folder name, then
-    # "property", if a config somehow carries no meta name.
-    meta_name = inputs.meta.name if (inputs.meta and inputs.meta.name) else None
-    slug = slugify(meta_name) if meta_name else (slugify(out_dir.name) or "property")
-    workbook_name = f"{slug}_model.xlsx"
+    # The workbook is named from the property slug (the same slug the output
+    # folder uses): <slug>_model.xlsx, for example property-c_model.xlsx.
+    workbook_name = workbook_name_for(inputs, out_dir)
 
     # CSV first: machine-readable and friendly to a future locked fixture.
-    # Phase 8 / S3: the valuation CSV is demoted into out_cfg.csv_subdir
-    # (default "csv"), matching the mortgage path, so an owned-outright folder
-    # also shows <slug>_model.xlsx + a tidy csv/ folder. An empty csv_subdir
-    # keeps the old flat layout.
+    # The valuation CSV goes into the configured sub-folder (default "csv"),
+    # matching the mortgage path; an empty csv_subdir keeps the flat layout.
     if out_cfg.write_csv:
-        csv_dir = (out_dir / out_cfg.csv_subdir) if out_cfg.csv_subdir else out_dir
+        csv_dir = csv_output_dir(out_dir, out_cfg.csv_subdir)
         csv_dir.mkdir(parents=True, exist_ok=True)
         schedule.to_csv(csv_dir / "valuation_schedule.csv", index=False)
 
@@ -306,8 +306,8 @@ def write_valuation_outputs(
             money_cols = ["property_value"]
             if "cost_basis_value" in schedule.columns:
                 money_cols += ["cost_basis_value", "unrecoverable_acquisition_cost"]
-            _add_table(ws_v, "Valuation")
-            _format_sheet(
+            add_table(ws_v, "Valuation")
+            format_sheet(
                 ws_v,
                 money_cols=money_cols,
                 date_cols=["month_start"],
@@ -315,9 +315,6 @@ def write_valuation_outputs(
             )
 
             # ---------------- Summary (values only) ----------------
-            ws_s = wb.create_sheet("Summary")
-            ws_s.append(["Metric", "Value"])
-
             first_value = float(schedule.iloc[0]["property_value"]) if not schedule.empty else None
             last_value = float(schedule.iloc[-1]["property_value"]) if not schedule.empty else None
 
@@ -343,39 +340,25 @@ def write_valuation_outputs(
                     ("Cost basis (invested)", float(anchor.cost_basis_value)),
                     ("Unrecoverable acquisition cost", unrecoverable),
                 ]
-            for k, v in rows:
-                ws_s.append([k, v])
+            # The two acquisition-cost rows are money-formatted the same as
+            # Base value; their key names join money_keys only.
+            add_summary_sheet(
+                wb,
+                rows,
+                money_keys={
+                    "Base value", "Value at base date", "Value at horizon",
+                    "Cost basis (invested)", "Unrecoverable acquisition cost",
+                },
+                pct_keys={"Annual growth"},
+                date_keys={"Base valuation date", "Modelling end date"},
+                money_format=money_fmt,
+                label_width=28,
+                value_width=28,
+            )
 
-            ws_s.freeze_panes = "A2"
-            ws_s["A1"].font = Font(bold=True)
-            ws_s["B1"].font = Font(bold=True)
-            # Phase 11 / S2: the two new rows are money-formatted the same as
-            # Base value; their key names are added to money_keys only.
-            money_keys = {
-                "Base value", "Value at base date", "Value at horizon",
-                "Cost basis (invested)", "Unrecoverable acquisition cost",
-            }
-            pct_keys = {"Annual growth"}
-            date_keys = {"Base valuation date", "Modelling end date"}
-            for r in range(2, ws_s.max_row + 1):
-                k = ws_s.cell(row=r, column=1).value
-                v = ws_s.cell(row=r, column=2)
-                if k in money_keys:
-                    # Currency-aware mask (euro by default) keeps a default run identical.
-                    v.number_format = money_fmt
-                if k in pct_keys:
-                    v.number_format = "0.00%"
-                if k in date_keys:
-                    v.number_format = "yyyy-mm-dd"
-            ws_s.column_dimensions["A"].width = 28
-            ws_s.column_dimensions["B"].width = 28
-
-            # Phase 8 / S2: Summary leads, Valuation follows. Cosmetic tab order
-            # only; no value is touched.
-            lead = ["Summary", "Valuation"]
-            wb._sheets = [wb[t] for t in lead if t in wb.sheetnames] + [
-                ws for ws in wb._sheets if ws.title not in lead
-            ]
+            # Summary leads, Valuation follows. Cosmetic tab order only; no
+            # value is touched.
+            promote_leading_sheets(wb, ["Summary", "Valuation"])
 
 def run_valuation_only(
     inputs: Inputs, inputs_path: Path, out_dir: Path, raw_cfg: Optional[dict] = None
