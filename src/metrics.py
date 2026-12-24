@@ -298,17 +298,17 @@ def compute_baseline_kpis(*args, **kwargs) -> KPIBundle:
     """
 
     # ------------------------------------------------------------------
-    # – Normalise positional/keyword arguments.
+    # Step 1 - Normalise positional/keyword arguments.
     # ------------------------------------------------------------------
     inputs, monthly, events = _normalise_arguments(args, kwargs)
 
     # ------------------------------------------------------------------
-    # – Aggregate KPI values from the monthly schedule.
+    # Step 2 - Aggregate KPI values from the monthly schedule.
     # ------------------------------------------------------------------
     kpis = _kpis_from_monthly_only(monthly)
 
     # ------------------------------------------------------------------
-    # – Optional enrichments sourced from inputs/events.
+    # Step 3 - Optional enrichments sourced from inputs/events.
     # ------------------------------------------------------------------
     as_of = None
     if inputs is not None:
