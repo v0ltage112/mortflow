@@ -55,18 +55,19 @@ from openpyxl.styles import Font
 
 from src.engine import load_inputs_with_raw
 from src.metrics import compute_baseline_kpis
-# One canonical slugify lives in the engine (Phase 8 / S2), so the workbook
-# slug and this output-folder slug are produced by the same function.
-from src.engine.helpers import slugify
-# The canonical "no mortgage" kind set lives in the schema, so the engine, the
-# tools and the tests cannot drift apart on what a valuation-only property is.
-from src.engine.schema import VALUATION_ONLY_KINDS
-# Output root and per-property paths come from the config layer (Phase 2)
-# instead of being assumed relative to the current working directory.
+# One canonical slugify lives in the engine, so the workbook slug and this
+# output-folder slug are produced by the same function; the lenient date parser
+# is likewise shared with the KPI layer.
+from src.engine.helpers import slugify, try_ensure_date
+# The canonical "no mortgage" test lives with the kind taxonomy, so the engine,
+# the tools and the tests cannot drift apart on what a valuation-only property is.
+from src.engine.kinds import is_valuation_only_entry
+# The single implementation of "format named columns on a worksheet" lives in
+# the engine's report module, so this rollup and the engine workbook agree.
+from src.engine.report import format_columns
+# Output root and per-property paths come from the config layer instead of
+# being assumed relative to the current working directory.
 from src.paths import resolve_out_dir, resolve_relative
-
-# Kinds that carry no mortgage and therefore run the valuation-only path.
-_VALUATION_ONLY_KINDS = VALUATION_ONLY_KINDS
 
 # Default CSV sub-folder for the top-level portfolio rollup.
 DEFAULT_CSV_SUBDIR = "csv"
@@ -137,18 +138,10 @@ def _to_date(value) -> Optional[_dt.date]:
     """Coerce a date-like value (date, Timestamp, or ISO string) to a date.
 
     Returns None for anything unreadable as a date, so every caller can treat a
-    missing or malformed date as 'unknown' rather than crashing.
+    missing or malformed date as 'unknown' rather than crashing. Delegates to
+    the shared lenient parser ``engine.helpers.try_ensure_date``.
     """
-    if value is None:
-        return None
-    if isinstance(value, _dt.datetime):
-        return value.date()
-    if isinstance(value, _dt.date):
-        return value
-    ts = pd.to_datetime(value, errors="coerce")
-    if pd.isna(ts):
-        return None
-    return ts.date()
+    return try_ensure_date(value)
 
 
 def _count_true(series: pd.Series) -> int:
@@ -243,36 +236,19 @@ def _tax_deductible_for_year(csv_dir: Path, year: Optional[int]) -> Optional[flo
 
 # ---- XLSX formatting helpers (lightweight, values-only) ----------------------
 
-def _header_map(ws):
-    """Map each column header text to its 1-based column index."""
-    return {ws.cell(row=1, column=c).value: c for c in range(1, ws.max_column + 1)}
-
-
 def fmt_money(ws, col_name):
     """Apply a euro money format to a named column, if it is present."""
-    col = _header_map(ws).get(col_name)
-    if not col:
-        return
-    for r in range(2, ws.max_row + 1):
-        ws.cell(row=r, column=col).number_format = "\u20ac#,##0.00"
+    format_columns(ws, [(col_name, "\u20ac#,##0.00")])
 
 
 def fmt_pct(ws, col_name):
     """Apply a percent format to a named column, if it is present."""
-    col = _header_map(ws).get(col_name)
-    if not col:
-        return
-    for r in range(2, ws.max_row + 1):
-        ws.cell(row=r, column=col).number_format = "0.00%"
+    format_columns(ws, [(col_name, "0.00%")])
 
 
 def fmt_date(ws, col_name):
     """Apply an ISO date format to a named column, if it is present."""
-    col = _header_map(ws).get(col_name)
-    if not col:
-        return
-    for r in range(2, ws.max_row + 1):
-        ws.cell(row=r, column=col).number_format = "yyyy-mm-dd"
+    format_columns(ws, [(col_name, "yyyy-mm-dd")])
 
 
 def fmt_number(ws, col_name):
@@ -283,11 +259,7 @@ def fmt_number(ws, col_name):
     single money symbol would misstate the unit. The adjacent currency column
     carries the unit instead.
     """
-    col = _header_map(ws).get(col_name)
-    if not col:
-        return
-    for r in range(2, ws.max_row + 1):
-        ws.cell(row=r, column=col).number_format = "#,##0.00"
+    format_columns(ws, [(col_name, "#,##0.00")])
 
 
 def write_summary_xlsx(df: pd.DataFrame, path: Path, totals: Optional[pd.DataFrame] = None):
@@ -365,10 +337,9 @@ def _is_valuation_only(p: Dict) -> bool:
 
     A missing actuals line is the primary signal (it is what makes the engine
     omit the loan path); an explicit owned-outright kind is also accepted.
+    Delegates to the canonical ``kinds.is_valuation_only_entry``.
     """
-    if not p.get("actuals"):
-        return True
-    return str(p.get("property_kind", "")).strip().lower() in _VALUATION_ONLY_KINDS
+    return is_valuation_only_entry(p)
 
 
 def _finalize_currency_fields(row: Dict, currency) -> Dict:

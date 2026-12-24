@@ -56,18 +56,13 @@ import pandas as pd
 
 from src.engine import load_inputs, load_actuals, run_engine
 from src.engine.helpers import slugify
-from src.engine.schema import VALUATION_ONLY_KINDS
+# The canonical "no mortgage" test lives with the kind taxonomy, so the engine,
+# the tools and the test harness cannot drift apart on what it means.
+from src.engine.kinds import is_valuation_only_entry
 from src.metrics import compute_baseline_kpis
 # Phase 2 path resolver: output root and per-property paths come from the config
 # layer instead of being assumed relative to the current working directory.
 from src.paths import resolve_out_dir, resolve_relative
-
-
-# Phase 6 / S5: property kinds that carry no mortgage. A baseline freezes the
-# contractual mortgage schedule, so a no-loan property has nothing to baseline.
-# The canonical set lives in src.engine.schema so the engine, the tools and the
-# tests cannot drift apart on what "no mortgage" means.
-_VALUATION_ONLY_KINDS = VALUATION_ONLY_KINDS
 
 
 # ---------------- utilities ----------------
@@ -98,12 +93,10 @@ def _is_valuation_only(p: dict) -> bool:
 
     Finance note: a baseline is the contract-only mortgage schedule. An
     owned-outright property has no loan, so it declares no `actuals` file and
-    there is nothing to freeze. A missing `actuals` line is the primary signal;
-    an explicit owned-outright kind is also accepted.
+    there is nothing to freeze. Delegates to the canonical
+    ``kinds.is_valuation_only_entry`` so every caller agrees.
     """
-    if not p.get("actuals"):
-        return True
-    return str(p.get("property_kind", "")).strip().lower() in _VALUATION_ONLY_KINDS
+    return is_valuation_only_entry(p)
 
 
 def _sanitize_for_strict_baseline(cfg: dict) -> dict:

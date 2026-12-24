@@ -21,7 +21,7 @@ from __future__ import annotations
 
 from typing import Dict
 
-__all__ = ["KIND_DEFAULT_TOGGLES", "DEFAULT_KIND", "VALUATION_ONLY_KINDS"]
+__all__ = ["KIND_DEFAULT_TOGGLES", "DEFAULT_KIND", "VALUATION_ONLY_KINDS", "is_valuation_only_entry"]
 
 
 # --- Property kind taxonomy -------------------------------------------------
@@ -69,3 +69,18 @@ DEFAULT_KIND = "investment"
 VALUATION_ONLY_KINDS: frozenset = frozenset(
     {"owned_outright", "owned-outright", "outright", "owned"}
 )
+
+
+def is_valuation_only_entry(entry: dict) -> bool:
+    """Return True when a portfolio entry describes a no-mortgage property.
+
+    Finance note: a baseline is the contract-only mortgage schedule, and the
+    mortgage tests need a bank feed, so the engine, the tools and the test
+    harness all need one answer to "does this portfolio entry have a mortgage
+    at all?". A missing ``actuals`` line is the primary signal (it is what makes
+    the engine take the valuation-only path); an explicit owned-outright kind is
+    also accepted.
+    """
+    if not entry.get("actuals"):
+        return True
+    return str(entry.get("property_kind", "")).strip().lower() in VALUATION_ONLY_KINDS

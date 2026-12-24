@@ -39,6 +39,8 @@ import datetime as _dt
 
 import pandas as pd
 
+from .engine.helpers import try_ensure_date
+
 
 # ===========================================================================
 # Section: Shared constants and type aliases
@@ -68,22 +70,13 @@ KPIBundle = Dict[str, Optional[float]]
 def _to_date(x: Any) -> Optional[_dt.date]:
     """Coerce arbitrary objects into :class:`datetime.date` instances.
 
-    The conversion accepts ``None`` (returns ``None``), native ``date``
-    objects, and strings formatted as ``YYYY-MM-DD`` or ``YYYY/MM/DD``.  Any
-    other value results in ``None`` rather than raising, making downstream
-    consumers robust to unexpected user input.
+    Delegates to the shared lenient parser ``engine.helpers.try_ensure_date``
+    (the single home for this rule): ``None`` and missing CSV values return
+    ``None``, dates pass through, and anything unreadable degrades to ``None``
+    rather than raising, so downstream consumers stay robust to bad input.
     """
 
-    if x is None or (isinstance(x, float) and pd.isna(x)):
-        return None
-    if isinstance(x, _dt.date):
-        return x
-    try:
-        # Accept 'YYYY-MM-DD' or 'YYYY/MM/DD'.
-        s = str(x).replace("/", "-")
-        return _dt.datetime.strptime(s, "%Y-%m-%d").date()
-    except Exception:
-        return None
+    return try_ensure_date(x)
 
 
 def _payoff_date_from_events(events_df: Optional[pd.DataFrame]) -> Optional[_dt.date]:

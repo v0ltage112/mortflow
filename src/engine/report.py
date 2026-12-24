@@ -117,6 +117,26 @@ def add_table(ws, name_hint="Tbl"):
     ws.add_table(tbl)
 
 
+def format_columns(ws, specs) -> None:
+    """Apply (column name, Excel number format) pairs to a sheet's data cells.
+
+    Finance note: this is the single place that decides how a named column's
+    numbers look (money, percent, date or plain number). A column that is not
+    on the sheet is skipped, so a thinner sheet never breaks the formatting.
+
+    Technical note: the header row is mapped to column indexes once, then each
+    named column's data cells (row 2 down) take the requested mask. Shared by
+    the engine workbook writer and the portfolio rollup formatter.
+    """
+    headers = {ws.cell(row=1, column=c).value: c for c in range(1, ws.max_column + 1)}
+    for col_name, numfmt in specs:
+        col = headers.get(col_name)
+        if not col:
+            continue
+        for r in range(2, ws.max_row + 1):
+            ws.cell(row=r, column=col).number_format = numfmt
+
+
 def format_sheet(ws, money_cols=None, pct_cols=None, date_cols=None, freeze=True, money_format=DEFAULT_MONEY_FORMAT):
     """Apply consistent formatting to a worksheet in-place.
 
@@ -137,24 +157,14 @@ def format_sheet(ws, money_cols=None, pct_cols=None, date_cols=None, freeze=True
     if freeze:
         ws.freeze_panes = "A2"
 
-    # Header name → column index
-    headers = {ws.cell(row=1, column=c).value: c for c in range(1, ws.max_column + 1)}
-
-    def _fmt(col_name, numfmt):
-        c = headers.get(col_name)
-        if not c:
-            return
-        for r in range(2, ws.max_row + 1):
-            ws.cell(row=r, column=c).number_format = numfmt
-
     # Money columns use the caller's mask (euro by default, so unchanged runs
     # look identical); percent and date masks are fixed presentation choices.
-    for col in money_cols:
-        _fmt(col, money_format)
-    for col in pct_cols:
-        _fmt(col, "0.00%")
-    for col in date_cols:
-        _fmt(col, "yyyy-mm-dd")
+    specs = (
+        [(col, money_format) for col in money_cols]
+        + [(col, "0.00%") for col in pct_cols]
+        + [(col, "yyyy-mm-dd") for col in date_cols]
+    )
+    format_columns(ws, specs)
 
     # Simple width heuristic
     for c in range(1, ws.max_column + 1):

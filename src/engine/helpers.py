@@ -65,6 +65,40 @@ def ensure_date(x) -> date:
     return datetime.strptime(str(x), "%Y-%m-%d").date()
 
 
+def try_ensure_date(x) -> date | None:
+    """Return a :class:`datetime.date` for ``x``, or None when it cannot be read.
+
+    Finance note: the KPI layer and the portfolio rollup read dates out of CSVs
+    and configs where a missing or malformed value should read as "unknown"
+    rather than stop the run. This is the lenient sibling of ``ensure_date``
+    (which stays strict for the engine's own paths): it also accepts a
+    ``datetime``/pandas timestamp and a YYYY/MM/DD spelling, and degrades a bad
+    value to None instead of raising.
+
+    Technical note: the single home for the lenient rule that used to exist as
+    two private copies (``metrics._to_date`` and ``tools/portfolio._to_date``).
+    """
+    if x is None:
+        return None
+    if isinstance(x, datetime):
+        # datetime (and pandas' Timestamp) carry a time part; keep just the day.
+        return x.date()
+    if isinstance(x, date):
+        return x
+    # pandas hands a missing CSV value over as NaN; treat it as "unknown".
+    if isinstance(x, float) and pd.isna(x):
+        return None
+    try:
+        # Accept 'YYYY-MM-DD' or 'YYYY/MM/DD'.
+        return datetime.strptime(str(x).replace("/", "-"), "%Y-%m-%d").date()
+    except Exception:
+        pass
+    ts = pd.to_datetime(x, errors="coerce")
+    if pd.isna(ts):
+        return None
+    return ts.date()
+
+
 def ym_int(d: date) -> int:
     """Return a ``YYYYMM`` integer that is convenient for joins/grouping.
 
