@@ -1,5 +1,6 @@
 # src/engine/profile.py
-"""Lender profile loader and effective-dated rule resolver.
+"""
+Lender profile loader and effective-dated rule resolver.
 
 Finance-readable summary
 ------------------------
@@ -22,12 +23,6 @@ sample_lender.yaml). Resolution is by date: rule_on(anchor) returns the version
 with the greatest effective_from that is not after the anchor; money_market_on
 (quote_date) does the same over the rate series. Depends only on the stdlib,
 PyYAML, and helpers.ensure_date; it must never import schema.
-
-Phase 10 / S1 note: new module, introduced additively alongside the existing
-schema. Nothing in the engine consumes a resolved profile yet; load_inputs
-attaches one only when a loan carries a lender key, which no committed sample
-does until S2. See docs/lender_profile.md and docs/contract_data_model.md
-Section B.
 """
 
 from __future__ import annotations

@@ -1,5 +1,6 @@
 # src/engine/simulate.py
-"""Scheduled-payment helper and the core daily mortgage simulation.
+"""
+Scheduled-payment helper and the core daily mortgage simulation.
 
 Finance-readable summary
 ------------------------
@@ -21,52 +22,6 @@ model-vs-bank reconcile in ``reconcile.py``. ``run_engine`` calls
 ``_simulate_daily`` and then those helpers in fixed order, returning the same
 ``(monthly, reconcile, events_df)`` tuple, in the same order and with the same
 columns, as before.
-
-Phase 5 / S5 note: ``run_engine`` was thinned into an orchestrator and the
-daily loop (plus its setup) was extracted into ``_simulate_daily`` returning a
-``DailyRunResult``. Pure relocation: the daily accrual, the pre/post-debit
-interest posting order, the Payment/Extra/Lump debit application, and the
-final-payment trim are byte-for-byte the same lines, only moved. No behaviour
-change; the golden master and the S1 characterization test stay green.
-
-Phase 7 / S2 note: an additive contractual-baseline column is computed here.
-On each payment day the loop records the contractual instalment agreed for that
-month into a new ``month_contractual`` collector: the agreed ladder amount
-(from the Phase 7 / S1 schema) where the bank has confirmed a step, otherwise
-the model's projected scheduled payment (the same ``payment_for_month`` value
-the engine already uses). This is strictly read-only with respect to the loan
-maths: it never touches the balance, the debit applied, the carried-forward
-base payment, or the interest posting, so every existing figure (total paid,
-interest, principal, balance, payoff) stays byte-identical to v1.7.0. The value
-is threaded through ``DailyRunResult`` to ``build_monthly_schedule``, which
-emits it as the new ``contractual_payment`` monthly column.
-
-Phase 10 / S2 note: the rate path and the instalment are repointed onto the
-date-based contracts model. ``_simulate_daily`` now takes its rate lookup from
-``rate_lookup_for(inputs)``, and ``payment_for_month`` reads the contract in
-effect: a contract that states an ``instalment`` carries it, and a refix (a new
-contract start month) with no stated instalment recomputes the PMT over the
-remaining term, exactly as the retired rate-block refix did. The
-contractual-baseline capture prefers the in-effect contract's stated
-instalment. Every branch keeps a legacy fallback (rate_blocks,
-known_first_payment, and the contractual_ladder) for files with no contracts,
-so the still-legacy Property B/C samples are unchanged and Property A's schedule
-is byte-identical to the pre-migration model.
-
-Phase 12 / S1 note: the daily loop now also captures the per-payment BOI
-overpayment-cap allowance in euro. On each payment day it resolves
-``overpayment_cap_for_contract(inputs.profile, contract_in_effect)`` (the Phase
-10 reference-only resolver: max(percent * instalment, floor_eur) under the rule
-in force on the contract start_date) into a new ``month_cap_allowance``
-collector, threaded through ``DailyRunResult`` to ``build_monthly_schedule``,
-which emits it as the additive ``overpayment_cap_allowance_eur`` monthly column.
-This is read-only with respect to the loan maths: it never touches the balance,
-the debit applied, the carried-forward base payment, or the interest posting, so
-every existing figure stays byte-identical to v2.1.0. The allowance follows the
-active contract, so it steps at a refix (Property B B2 -> B3). A month with no
-resolvable allowance (no profile, no stated instalment, or no cap rule in force)
-records None, kept distinct from a real zero. The new column shifts the golden
-fixtures by exactly that one column, re-baselined at S3.
 """
 
 from __future__ import annotations
@@ -233,7 +188,7 @@ def _ladder_amount_for_month(inputs: Inputs, mnum: int) -> Optional[float]:
     projected model payment. On its own this reads the agreed terms only and
     changes no modelled figure.
 
-    Phase 10 / S2: retained as the legacy fallback for files with no contracts;
+    Retained as the legacy fallback for files with no contracts;
     a contracts file sources its agreed instalment from the contract in effect
     instead (see the contractual-baseline block below).
 
@@ -265,17 +220,17 @@ class DailyRunResult:
     reaches into loop internals. ``months`` is the prepared month table the
     monthly assembly needs; the dicts are the per-``YYYYMM`` collectors the
     loop populates (amounts paid, recurring extras, lump sums, interest used,
-    the annual rate applied each month, the Phase 7 / S2 contractual baseline,
-    and the Phase 12 / S1 overpayment-cap allowance).
+    the annual rate applied each month, the contractual baseline, and the
+    overpayment-cap allowance).
 
-    Phase 7 / S2 adds ``month_contractual``: the agreed (or projected)
-    contractual instalment recorded per ``YYYYMM`` on each payment day, used to
-    build the additive ``contractual_payment`` monthly column.
+    ``month_contractual`` records, per ``YYYYMM`` on each payment day, the
+    agreed (or projected) contractual instalment; it builds the
+    ``contractual_payment`` monthly column.
 
-    Phase 12 / S1 adds ``month_cap_allowance``: the per-payment BOI
-    overpayment-cap allowance in euro recorded per ``YYYYMM`` on each payment
-    day (or None where unresolvable), used to build the additive
-    ``overpayment_cap_allowance_eur`` monthly column.
+    ``month_cap_allowance`` records, per ``YYYYMM`` on each payment day, the
+    per-payment BOI overpayment-cap allowance in euro (or None where
+    unresolvable); it builds the ``overpayment_cap_allowance_eur`` monthly
+    column.
     """
     months: pd.DataFrame
     events: List[Dict]
@@ -369,14 +324,13 @@ def _simulate_daily(inputs: Inputs, actuals: pd.DataFrame) -> DailyRunResult:
     totals that ``run_engine`` then turns into the monthly schedule, LTV
     columns, and reconcile.
 
-    Technical note: the daily mechanics are unchanged from Phase 5 / S5. Phase 7
-    / S2 adds a read-only contractual-baseline capture on payment days (see the
-    CONTRACTUAL BASELINE block). Phase 10 / S2 sources the rate lookup from
+    Technical note: a read-only contractual-baseline capture runs on payment
+    days (see the CONTRACTUAL BASELINE block) and a read-only
+    overpayment-cap-allowance capture runs on payment days (see the
+    OVERPAYMENT-CAP ALLOWANCE block). The rate lookup comes from
     ``rate_lookup_for`` (contracts, with a rate_blocks fallback) and the
     contractual baseline from the contract in effect (with the ladder fallback).
-    Phase 12 / S1 adds a read-only overpayment-cap-allowance capture on payment
-    days (see the OVERPAYMENT-CAP ALLOWANCE block). None of these captures
-    mutates any simulation state.
+    None of these captures mutates any simulation state.
     """
     rate_of = rate_lookup_for(inputs)
     months = month_tables(inputs, actuals)
@@ -510,9 +464,9 @@ def _simulate_daily(inputs: Inputs, actuals: pd.DataFrame) -> DailyRunResult:
         if base_sched is not None:
             last_known_payment_base = base_sched
 
-        # ---------------- CONTRACTUAL BASELINE (Phase 7 / S2; repointed P10/S2) ----------------
+        # ---------------- CONTRACTUAL BASELINE ----------------
         # On a payment day, record the contractual instalment agreed for this
-        # month. Phase 10 / S2: the contract in effect wins where it states an
+        # month. The contract in effect wins where it states an
         # instalment (the agreed figure); otherwise fall back to the legacy
         # ladder (only for no-contract files), then the scheduled PMT just
         # computed, then a projected PMT. This is read-only: it does not change
@@ -538,12 +492,11 @@ def _simulate_daily(inputs: Inputs, actuals: pd.DataFrame) -> DailyRunResult:
                     )
             month_contractual[ym] = round(contractual_today, 2)
 
-        # ---------------- OVERPAYMENT-CAP ALLOWANCE (Phase 12 / S1) ----------------
+        # ---------------- OVERPAYMENT-CAP ALLOWANCE ----------------
         # On a payment day, compute the BOI voluntary-overpayment allowance in
         # euro for the contract in effect: max(percent * instalment, floor_eur)
         # from the lender profile's rule in force on the contract start_date
-        # (see schema.overpayment_cap_for_contract). This promotes the Phase 10
-        # reference-only resolver to an emitted figure. It is read-only: it never
+        # (see schema.overpayment_cap_for_contract). It is read-only: it never
         # changes the balance, the debit applied, the carried-forward base, or
         # the interest posting, so no existing monthly figure moves. The
         # allowance follows the active contract, so it steps at a refix. None
@@ -689,13 +642,12 @@ def run_engine(inputs: Inputs, actuals: pd.DataFrame) -> Tuple[pd.DataFrame, pd.
         The canonical event log with one row per bank-like transaction
         generated by the engine.
 
-    Technical note: thinned in Phase 5 / S5. The setup and the daily loop now
-    live in ``_simulate_daily``; this function consumes its ``DailyRunResult``
-    and calls ``build_monthly_schedule``, ``property_value_on``, and
-    ``build_reconcile`` in the same order as before. Phase 7 / S2 added the
-    additive ``contractual_payment`` column and Phase 12 / S1 the additive
-    ``overpayment_cap_allowance_eur`` column, both passed through to the monthly
-    assembly; every other returned column is unchanged.
+    Technical note: the setup and the daily loop live in ``_simulate_daily``;
+    this function consumes its ``DailyRunResult`` and calls
+    ``build_monthly_schedule``, ``property_value_on``, and ``build_reconcile`` in
+    that order. The ``contractual_payment`` and ``overpayment_cap_allowance_eur``
+    columns pass through the monthly assembly; every other returned column is
+    unchanged.
     """
     # Plain-English progress line for troubleshooting (stderr only; never stdout).
     print("[engine.simulate] run_engine: starting daily simulation", file=sys.stderr)
@@ -738,8 +690,8 @@ def run_engine(inputs: Inputs, actuals: pd.DataFrame) -> Tuple[pd.DataFrame, pd.
     # Monthly schedule, posting dates, and EOM balances are assembled in the
     # monthly module.  The per-month collector dicts populated by the daily
     # loop are passed in explicitly so monthly.py never reaches back here. The
-    # Phase 7 / S2 contractual collector and the Phase 12 / S1 cap-allowance
-    # collector ride along to emit their additive columns.
+    # contractual collector and the cap-allowance collector ride along to emit
+    # their additive columns.
     monthly = build_monthly_schedule(
         sim.months,
         events_df,
@@ -751,7 +703,7 @@ def run_engine(inputs: Inputs, actuals: pd.DataFrame) -> Tuple[pd.DataFrame, pd.
         sim.month_rate,
         sim.month_contractual,
         sim.month_cap_allowance,
-        # Phase 7 / S3: the dedicated tolerance that decides when an actual
+        # The dedicated tolerance that decides when an actual
         # month is flagged as not reconciling to the agreed split.
         payment_unattributed_ok_abs_eur=inputs.payment_unattributed_ok_abs_eur,
     )
@@ -771,9 +723,8 @@ def run_engine(inputs: Inputs, actuals: pd.DataFrame) -> Tuple[pd.DataFrame, pd.
         if "bank_eom_running_balance" in monthly.columns:
             monthly["ltv_bank_eom"] = np.nan
 
-    # Reconcile model vs bank events.  The join, the diff, and the
-    # tolerance labels were lifted into reconcile.py in Phase 5 / S4;
-    # behaviour is unchanged.
+    # Reconcile model vs bank events: the join, the diff and the tolerance
+    # labels live in reconcile.py.
     rec = build_reconcile(events_df, actuals, inputs)
 
     # Plain-English completion line for troubleshooting (stderr only).

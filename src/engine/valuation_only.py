@@ -1,5 +1,6 @@
 # src/engine/valuation_only.py
-"""Valuation-only run path for properties with no mortgage.
+"""
+Valuation-only run path for properties with no mortgage.
 
 Finance-readable summary
 ------------------------
@@ -22,39 +23,6 @@ through the shared ``valuation.property_value_on`` so the growth/revaluation
 maths has exactly one definition across the package. ``write_valuation_outputs``
 saves ``valuation_schedule.csv`` and a formatted ``<slug>_model.xlsx`` via the
 shared ``report`` helpers. ``run_valuation_only`` orchestrates the three.
-
-Phase 6 / S3 note: new module. The CLI (``src/engine/__main__.py``) branches to
-``run_valuation_only`` when ``meta.mortgage_enabled`` is False, so a no-mortgage
-property runs end to end instead of crashing in the loan engine. Mortgage-
-bearing properties never enter this path and are byte-for-byte unchanged.
-
-Phase 6 / S4 note: the writer now honours the parsed ``output`` block. ``write_csv``
-gates ``valuation_schedule.csv``; ``write_excel`` gates the workbook; ``currency``
-selects the money mask via ``report.money_number_format``. ``include_daily_events``
-does not apply because there is no daily event log on this path. Every default is
-on with euro formatting, so a default valuation-only run is identical to S3.
-
-Phase 8 / S2 note: the workbook is renamed to ``<slug>_model.xlsx`` (the slug
-from ``helpers.slugify``, the same one the output folder uses) instead of the
-generic ``valuation_outputs.xlsx``, and the Summary sheet is moved to the front
-so it leads the Valuation sheet. These are file-name and tab-order changes only;
-the value-over-time figures are unchanged.
-
-Phase 8 / S3 note: the value-over-time CSV (``valuation_schedule.csv``) is now
-written into the ``output.csv_subdir`` sub-folder (default ``csv``) rather than
-beside the workbook, matching the mortgage path. The workbook stays at the
-property root; an empty ``csv_subdir`` restores the flat layout. The figures are
-unchanged.
-
-Phase 11 / S2 note: an optional ``cost_basis_value`` (and ``cost_basis_note``) on
-the ``valuation`` block records what the property actually cost to acquire,
-purely as a reference figure. It is never read by ``property_value_on``, so a
-config that omits it produces byte-identical ``property_value`` figures to
-before. When present, it is repeated on every row of ``valuation_schedule.csv``
-as ``cost_basis_value`` and ``unrecoverable_acquisition_cost`` (cost basis minus
-the modelled base value), and the same two figures land on the workbook Summary
-sheet, so a reader of only the outputs never loses the acquisition-cost gap a
-net-realisable-value valuation basis does not recover.
 """
 
 from __future__ import annotations
@@ -94,7 +62,7 @@ class _ValuationAnchor:
     under the same attribute names the shared valuation helper reads, so the
     value-over-time maths is identical to a mortgaged property's LTV path.
 
-    Phase 11 / S2: two reference-only fields, ``cost_basis_value`` and
+    Two reference-only fields, ``cost_basis_value`` and
     ``cost_basis_note``, carry what the property actually cost to acquire.
     ``property_value_on`` never reads them; they exist purely so the schedule
     and workbook can surface the acquisition-cost gap without touching the
@@ -107,7 +75,7 @@ class _ValuationAnchor:
     property_growth_pa: float        # annual growth (decimal or whole percent)
     drawdown_date: date              # reused as the base-valuation date
     valuation_blocks: List[ValuationBlock] = field(default_factory=list)
-    # Phase 11 / S2: reference-only acquisition-cost figures (see module note).
+    # Reference-only acquisition-cost figures (see module note).
     cost_basis_value: Optional[float] = None   # total invested, in the property's own currency
     cost_basis_note: str = ""                  # free-text provenance, e.g. "transfer ledger total"
 
@@ -121,7 +89,7 @@ def _read_valuation_anchor(inputs: Inputs, raw_cfg: dict) -> _ValuationAnchor:
     principle reuse the same path. It fails loudly when there is no positive base
     value or no base date, because then there is nothing meaningful to grow.
 
-    Phase 11 / S2: also reads the optional ``cost_basis_value`` /
+    Also reads the optional ``cost_basis_value`` /
     ``cost_basis_note`` reference figures. Absent by default, so an existing
     config without them resolves an anchor identical to before.
     """
@@ -176,9 +144,9 @@ def _read_valuation_anchor(inputs: Inputs, raw_cfg: dict) -> _ValuationAnchor:
             "block carrying property_price and drawdown_date)"
         )
 
-    # Phase 11 / S2: the acquisition-cost reference figures. A missing key stays
-    # None, so build_valuation_schedule and write_valuation_outputs both skip
-    # emitting anything for it, reproducing the pre-S2 output exactly.
+    # The acquisition-cost reference figures. A missing key stays None, so
+    # build_valuation_schedule and write_valuation_outputs both skip emitting
+    # anything for it.
     cost_basis_raw = val.get("cost_basis_value")
     cost_basis_value = (None if cost_basis_raw is None else float(cost_basis_raw))
     cost_basis_note = str(val.get("cost_basis_note", "") or "")
@@ -200,7 +168,7 @@ def build_valuation_schedule(inputs: Inputs, anchor: _ValuationAnchor) -> pd.Dat
     date, each showing the modelled property value that month. There is no
     balance and no LTV because there is no loan.
 
-    Phase 11 / S2: when the anchor carries a ``cost_basis_value``, every row also
+    When the anchor carries a ``cost_basis_value``, every row also
     repeats it alongside ``unrecoverable_acquisition_cost`` (cost basis minus the
     modelled base value). Both are constants, not a series: the money actually
     spent on acquisition does not change month to month, so repeating it on every
@@ -220,7 +188,7 @@ def build_valuation_schedule(inputs: Inputs, anchor: _ValuationAnchor) -> pd.Dat
     # One first-of-month entry from the base date to the horizon (shared helper).
     months = month_span(anchor.drawdown_date, end)
 
-    # Phase 11 / S2: pre-compute the two constant reference figures once, outside
+    # Pre-compute the two constant reference figures once, outside
     # the loop, since they never vary by month.
     has_cost_basis = anchor.cost_basis_value is not None
     cost_basis_value = round(float(anchor.cost_basis_value), 2) if has_cost_basis else None
@@ -241,7 +209,7 @@ def build_valuation_schedule(inputs: Inputs, anchor: _ValuationAnchor) -> pd.Dat
             # Reuse the shared valuation maths; the anchor duck-types as Inputs.
             property_value=round(property_value_on(anchor, ms, value_blocks), 2),
         )
-        # Phase 11 / S2: additive columns, only present when a cost basis is
+        # Additive columns, only present when a cost basis is
         # configured, so a config without one keeps the original three columns.
         if has_cost_basis:
             row["cost_basis_value"] = cost_basis_value
@@ -259,25 +227,24 @@ def write_valuation_outputs(
     (base value, growth, horizon value) followed by the Valuation sheet.
     Formatting and file naming only; no figure is changed here.
 
-    Phase 6 / S4: the ``output`` block gates the two artefacts and selects the
-    money mask. Defaults are on with euro formatting, so a default run is
-    identical to S3. ``include_daily_events`` is not consulted because this path
-    has no daily event log.
+    The ``output`` block gates the two artefacts and selects the
+    money mask. Defaults are on with euro formatting. ``include_daily_events``
+    is not consulted because this path has no daily event log.
 
-    Phase 8 / S2: the workbook is named ``<slug>_model.xlsx`` (same slug as the
+    The workbook is named ``<slug>_model.xlsx`` (same slug as the
     output folder) and the Summary sheet leads the Valuation sheet.
 
-    Phase 8 / S3: the CSV is demoted into the ``output.csv_subdir`` sub-folder
+    The CSV is demoted into the ``output.csv_subdir`` sub-folder
     (default ``csv``); the workbook stays at the property root.
 
-    Phase 11 / S2: when the anchor carries a ``cost_basis_value``, the Summary
+    When the anchor carries a ``cost_basis_value``, the Summary
     sheet gains two extra rows, "Cost basis (invested)" and "Unrecoverable
     acquisition cost", both money-formatted in the property's own currency. This
     is the same figure now repeated on every schedule row; the Summary sheet
     gives a one-look version of it. Absent a cost basis, the Summary sheet is
     unchanged from before.
     """
-    # Phase 6 / S4: honour the output knobs. write_csv and write_excel gate the
+    # Honour the output knobs. write_csv and write_excel gate the
     # two artefacts; currency selects the money symbol used in the workbook.
     out_cfg = inputs.output
     money_fmt = money_number_format(out_cfg.currency)
@@ -301,7 +268,7 @@ def write_valuation_outputs(
             ws_v = xl.sheets["Valuation"]
 
             # Table + number formats reuse the shared report helpers for one look.
-            # Phase 11 / S2: money_cols grows by two when the schedule carries the
+            # Money_cols grows by two when the schedule carries the
             # cost-basis columns, so those columns get the same money mask.
             money_cols = ["property_value"]
             if "cost_basis_value" in schedule.columns:
@@ -330,7 +297,7 @@ def write_valuation_outputs(
                 ("Months modelled", int(len(schedule))),
                 ("LTV", "n/a (no mortgage)"),
             ]
-            # Phase 11 / S2: the two acquisition-cost rows land right after "Base
+            # The two acquisition-cost rows land right after "Base
             # value" so a reader sees the modelled basis and the real cost
             # together, before the horizon figures. Only added when configured.
             if anchor.cost_basis_value is not None:

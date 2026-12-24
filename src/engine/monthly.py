@@ -1,5 +1,6 @@
 # src/engine/monthly.py
-"""Monthly scaffolding and the post-loop monthly-schedule assembly.
+"""
+Monthly scaffolding and the post-loop monthly-schedule assembly.
 
 Finance-readable summary
 ------------------------
@@ -21,73 +22,6 @@ Holds the monthly scaffolding (``build_rate_lookup``, ``rate_lookup_for``,
 loop's per-month collector dicts and produces the ``monthly`` DataFrame
 (per-month frame, posting date/year, model and bank end-of-month balances).
 Depends only on ``helpers`` and ``schema``; it must never import ``simulate``.
-
-Phase 5 / S3 note: lifted verbatim out of ``simulate.py``. Behaviour is
-unchanged; only the module location and imports differ. The golden master
-still reads 46 passed, 2 skipped, plus the S1 characterization test.
-
-Phase 7 / S2 note: ``build_monthly_schedule`` takes one extra collector,
-``month_contractual`` (the agreed or projected contractual instalment per
-month, computed read-only in the daily loop), and emits it as the new
-``contractual_payment`` column. This is additive: it adds a single column and
-leaves every existing column and value unchanged, so the golden master diffs
-to exactly that one new column.
-
-Phase 7 / S3 note: ``build_monthly_schedule`` now emits the principled
-attribution split on top of the S2 baseline: ``total_paid`` (the full monthly
-debit), ``overpayment`` (the agreed standing extra from ``overpay_rules``),
-``payment_unattributed`` (the explicit Difference residual), and the
-``overpayment_mismatch`` reconciliation flag. The split is derived entirely
-from figures the daily loop already settled, so every conserved quantity (total
-paid, interest, principal, balance, payoff) stays byte-identical to v1.7.0; only
-the agreed-terms split is new and the merge flag no longer decides it. A
-dedicated tolerance, ``payment_unattributed_ok_abs_eur`` (default one cent),
-governs the mismatch flag.
-
-Phase 7 / S4 note: the monthly schedule now emits the final attribution
-vocabulary. ``contractual_payment`` is renamed to ``contractual``,
-``lump_amount`` to ``lump``, and ``payment_unattributed`` to ``difference``;
-``overpayment`` and ``total_paid`` keep their S3 names. The legacy
-``payment_amount`` and ``extra_amount`` columns are retired: they were the
-merge-flag-dependent split that the principled contractual / overpayment /
-difference attribution now wholly supersedes. This is a pure rename plus the
-removal of those two duplicated columns; every retained figure (total paid,
-interest, principal, balance, payoff) stays byte-identical to S3, and only the
-column names and the two dropped columns change.
-
-Phase 10 / S2 note: the rate lookup and the recurring overpayment are repointed
-onto the date-based contracts model. ``rate_lookup_for(inputs)`` builds the
-month-to-rate lookup from each contract's start_date/end_date (converted to
-1-based model months from drawdown), and ``month_tables`` expands each
-contract's ``standing_overpayment`` date window into the per-month recurring
-extra. Both keep a legacy fallback: a file with no contracts still reads
-``rate_blocks`` and ``overpay_rules`` exactly as before, so the still-legacy
-Property B/C samples stay byte-identical. Property A (converted to contracts)
-reproduces its retired rate windows and its month-17 / EUR200 standing extra
-exactly, so the Property A golden does not move.
-
-Phase 12 / S1 note: ``build_monthly_schedule`` takes one more collector,
-``month_cap_allowance`` (the per-payment BOI overpayment-cap allowance in euro
-resolved read-only in the daily loop from the contract in effect), and emits it
-as the new ``overpayment_cap_allowance_eur`` column. Additive: it adds a single
-column and changes no existing column or value, so the golden master diffs to
-exactly that one new column (re-baselined at S3). A month with no resolvable
-allowance carries a null, distinct from a real zero.
-
-Phase 12 / S2 note: three more additive columns join the schedule beside the S1
-allowance, and no collector or signature changes because all three derive from
-figures the assembly already has. ``overpayment_cap_headroom_eur`` is that
-month's allowance minus the month's recognised voluntary overpayment (the Phase
-7 ``overpayment`` figure). The basis is per payment, not cumulative across a
-year, because the BOI cap does not roll over and has no calendar reset, so each
-month is measured against its own allowance. ``overpayment_cap_flag`` labels the
-month ok / approaching / breached via ``overpayment_cap_flag`` using the single
-``OVERPAYMENT_CAP_APPROACHING_THRESHOLD`` constant, so the amber trip point is
-retuned in one place. ``overpayment_cumulative_eur`` is a lifetime running total
-of the recognised voluntary overpayment, emitted for context only and never fed
-back into the headroom or the flag. Both cap figures are null in months with no
-resolvable allowance, keeping "unknown" distinct from a real zero. Additive:
-three new columns, no conserved figure moves, re-baselined at S3.
 """
 
 from __future__ import annotations
@@ -126,7 +60,7 @@ __all__ = [
 
 
 # =====================================================================
-# Overpayment-cap flag policy (Phase 12 / S2)
+# Overpayment-cap flag policy
 # =====================================================================
 # The "approaching" threshold for the per-payment overpayment-cap flag,
 # expressed as a fraction of that month's allowance. A month whose recognised
@@ -202,24 +136,20 @@ def build_monthly_schedule(
     month-end balances for both the model and the bank so the two can be
     compared. It also reports the contractual baseline for the month (the agreed
     instalment where the bank has confirmed one, otherwise the model's projected
-    payment), the per-payment BOI overpayment-cap allowance in euro, and, from
-    Phase 12 / S2, how much of that allowance the month's voluntary overpayment
-    uses (the headroom and an ok/approaching/breached flag). These rows drive the
-    Monthly schedule sheet and the tax outputs.
+    payment), the per-payment BOI overpayment-cap allowance in euro, and how much
+    of that allowance the month's voluntary overpayment uses (the headroom and an
+    ok/approaching/breached flag). These rows drive the Monthly schedule sheet
+    and the tax outputs.
 
-    Technical note: pure relocation of the post-loop assembly from
-    ``run_engine``, plus the Phase 7 / S2 additive contractual column, the Phase
-    12 / S1 additive cap-allowance column, and the Phase 12 / S2 additive
-    headroom / flag / cumulative columns. The per-month collector dicts
-    (``month_paid``, ``month_extras``, ``month_lumps``, ``month_interest_used``,
-    ``month_rate``, ``month_contractual``, ``month_cap_allowance``) are passed in
-    explicitly so this module never reaches back into ``simulate``. As before,
-    it mutates ``events_df`` in place by adding the ``ym`` helper column used to
-    align events to their calendar month; this matches the pre-S3 behaviour
-    exactly. The new columns are appended only; no existing column or value
-    changes.
+    Technical note: the post-loop assembly for ``run_engine``. The per-month
+    collector dicts (``month_paid``, ``month_extras``, ``month_lumps``,
+    ``month_interest_used``, ``month_rate``, ``month_contractual``,
+    ``month_cap_allowance``) are passed in explicitly so this module never
+    reaches back into ``simulate``. It mutates ``events_df`` in place by adding
+    the ``ym`` helper column used to align events to their calendar month. Every
+    column is built from figures the daily loop already settled.
 
-    Phase 7 / S3 note: this assembly now also emits the principled attribution
+    This assembly now also emits the principled attribution
     split. ``total_paid`` is the full monthly debit (the sum of the legacy
     payment, extra, and lump amounts, so it is invariant to the merge flag and
     byte-identical to v1.7.0). ``overpayment`` is the agreed standing extra for
@@ -232,17 +162,17 @@ def build_monthly_schedule(
     exceeds ``payment_unattributed_ok_abs_eur``. All four are derived from
     figures the daily loop already settled, so no conserved quantity moves.
 
-    Phase 12 / S1 note: ``overpayment_cap_allowance_eur`` is the per-payment BOI
+    ``overpayment_cap_allowance_eur`` is the per-payment BOI
     overpayment-cap allowance in euro for the month, resolved in the daily loop
     from the contract in effect (max(percent * instalment, floor_eur) under the
     rule in force on the contract start_date). It is a null in months with no
     resolvable allowance (no profile, no stated instalment, no cap rule, or a
     non-payment month), keeping "unknown" distinct from a real zero.
 
-    Phase 12 / S2 note: three more additive columns are emitted from figures
+    Three more additive columns are emitted from figures
     already in hand, so the signature is unchanged. ``overpayment_cap_headroom_eur``
     is the month's allowance minus its recognised voluntary overpayment (the
-    Phase 7 ``overpayment`` figure); a positive value is room left under the cap
+    ``overpayment`` figure); a positive value is room left under the cap
     and a negative value is the amount over it. The basis is per payment (the
     BOI cap does not roll over and has no calendar reset), so each month is
     judged against its own allowance rather than a running annual pool.
@@ -252,8 +182,8 @@ def build_monthly_schedule(
     ``overpayment_cumulative_eur`` is a lifetime running total of the recognised
     voluntary overpayment, emitted for context only and never fed into the
     headroom or the flag. Both cap-derived figures are null where the allowance
-    is unresolvable, so "unknown" stays distinct from a real zero. Additive:
-    three new columns, no conserved figure moves, re-baselined at S3.
+    is unresolvable, so "unknown" stays distinct from a real zero. Both are
+    additive: no conserved figure moves.
     """
     # Plain-English progress line for troubleshooting (stderr only; never stdout).
     print(
@@ -261,7 +191,7 @@ def build_monthly_schedule(
         file=sys.stderr,
     )
 
-    # Phase 12 / S2: a lifetime running total of the recognised voluntary
+    # A lifetime running total of the recognised voluntary
     # overpayment, emitted per month for context only. Months are assembled in
     # calendar order (month_tables builds them over an ascending month_span), so
     # a simple carried accumulator gives the correct cumulative on each row. It
@@ -282,16 +212,15 @@ def build_monthly_schedule(
         interest_used = month_interest_used[ymkey]
         principal = max(0.0, (pay + extra + lump) - interest_used)
 
-        # Local rounded amounts, each to the cent exactly as in v1.7.0. As of
-        # Phase 7 / S4, payment_amount and extra_amount are no longer emitted as
-        # their own columns (retired in favour of the principled split); they are
-        # kept here only as the inputs that build total_paid. lump_amount is
-        # emitted under the final column name ``lump``.
+        # Local rounded amounts, each to the cent. payment_amount and
+        # extra_amount are not emitted as their own columns; they are kept here
+        # only as the inputs that build total_paid. lump_amount is emitted under
+        # the column name ``lump``.
         payment_amount = round(pay, 2)
         extra_amount = round(extra, 2)
         lump_amount = round(lump, 2)
 
-        # ---------------- ATTRIBUTION SPLIT (Phase 7 / S3) ----------------
+        # ---------------- ATTRIBUTION SPLIT ----------------
         # total_paid is the full debit for the month: the same money that already
         # flowed through the daily loop, expressed as the sum of the three legacy
         # amounts. It is therefore invariant to the merge flag and byte-identical
@@ -299,7 +228,7 @@ def build_monthly_schedule(
         total_paid = round(payment_amount + extra_amount + lump_amount, 2)
 
         # contractual is the agreed (or projected) instalment captured on the
-        # payment day in the daily loop (Phase 7 / S2). It is zero in months with
+        # payment day in the daily loop. It is zero in months with
         # no modelled instalment (before the first payment, or after payoff).
         contractual = round(month_contractual[ymkey], 2)
 
@@ -326,7 +255,7 @@ def build_monthly_schedule(
             rec["has_actual_payment"] and abs(payment_unattributed) > payment_unattributed_ok_abs_eur
         )
 
-        # ---------------- OVERPAYMENT-CAP ALLOWANCE (Phase 12 / S1) ----------------
+        # ---------------- OVERPAYMENT-CAP ALLOWANCE ----------------
         # The per-payment BOI voluntary-overpayment allowance in euro for this
         # month, resolved in the daily loop from the contract in effect
         # (max(percent * instalment, floor_eur) under the rule in force on the
@@ -339,7 +268,7 @@ def build_monthly_schedule(
             None if _cap_allowance is None else round(float(_cap_allowance), 2)
         )
 
-        # ---------------- OVERPAYMENT-CAP HEADROOM & FLAG (Phase 12 / S2) ----------------
+        # ---------------- OVERPAYMENT-CAP HEADROOM & FLAG ----------------
         # Per-payment basis: measure this month's voluntary overpayment against
         # this month's allowance. The BOI cap does not roll over and has no
         # calendar reset, so each month is judged on its own allowance rather
@@ -374,24 +303,22 @@ def build_monthly_schedule(
             ym=ymkey,
             month_start=rec["month_start"],
             payment_date=rec["pay_date"],
-            # Phase 7 / S4: the final attribution vocabulary. The agreed split
+            # The attribution vocabulary. The agreed split
             # (contractual + overpayment + lump + difference) reconstructs
-            # total_paid to the cent and is the canonical monthly view. The legacy
-            # payment_amount and extra_amount columns are retired here;
-            # contractual_payment is renamed to contractual, lump_amount to lump,
-            # and payment_unattributed to difference. total_paid and overpayment
-            # keep their S3 names. Every conserved figure is untouched: only column
-            # names change and the two duplicates drop.
+            # total_paid to the cent and is the canonical monthly view. Every
+            # conserved figure is untouched: total_paid and overpayment keep
+            # their names and the legacy payment_amount and extra_amount
+            # duplicates are not emitted.
             contractual=contractual,
             overpayment=overpayment,
             lump=lump_amount,
             total_paid=total_paid,
             difference=payment_unattributed,
             overpayment_mismatch=overpayment_mismatch,
-            # Phase 12 / S1: additive per-payment cap allowance in euro (null
+            # Additive per-payment cap allowance in euro (null
             # where unresolvable). Does not feed the attribution split above.
             overpayment_cap_allowance_eur=overpayment_cap_allowance_eur,
-            # Phase 12 / S2: additive per-payment headroom, ok/approaching/breached
+            # Additive per-payment headroom, ok/approaching/breached
             # flag, and a context-only lifetime cumulative. Headroom and flag are
             # null where the allowance is unresolvable. None of these feed the
             # attribution split.

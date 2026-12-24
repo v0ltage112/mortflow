@@ -1,5 +1,6 @@
 # src/engine/valuation.py
-"""Property valuation and LTV helpers for the mortgage engine.
+"""
+Property valuation and LTV helpers for the mortgage engine.
 
 Finance-readable summary
 ------------------------
@@ -17,14 +18,6 @@ valuation blocks (implicit drawdown block plus any user overrides) and compounds
 at the active block's growth rate. ``_months_between`` returns the whole-month
 gap between two dates for compounding. The growth-input normaliser lives in
 ``helpers.growth_to_decimal`` and is imported.
-
-Phase 5 / S2 note: lifted verbatim out of ``src/engine/simulate.py``. Behaviour
-is unchanged; only the module header and a stderr status line are new. The 46
-passed, 2 skipped golden master plus the S1 characterization test stay green.
-
-Phase 5 / S6 note: the local ``_growth_to_decimal`` was removed and replaced by
-the shared ``helpers.growth_to_decimal`` so the whole-percent-vs-decimal rule
-has a single definition across the package. Behaviour is identical.
 """
 
 from __future__ import annotations

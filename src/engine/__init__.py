@@ -1,24 +1,21 @@
 # src/engine/__init__.py
-"""Public facade for the mortgage engine package.
+"""
+Public facade for the mortgage engine package.
 
 Finance-readable summary
 ------------------------
 This file is the front door of the engine. It does no calculation itself; it
-simply re-exports the same names callers used to import from the old single
-``engine.py`` so that every existing tool, test, and report keeps working
-unchanged after the code was split into modules. If a name a script relied on
-were missing here, that script would break, so the list below is the contract
-the rest of the project depends on.
+simply re-exports the names callers import so that every existing tool, test and
+report keeps working unchanged however the code is organised inside. If a name a
+script relied on were missing here, that script would break, so the list below is
+the contract the rest of the project depends on.
 
 Technical summary
 -----------------
-Re-export facade. Pulls the public surface from the new submodules
-(``helpers``, ``schema``, ``simulate``, ``report``) and exposes it as
-``src.engine`` so that ``from src.engine import X`` stays byte-identical for all
-callers. CLI behaviour lives in ``__main__`` so ``python -m src.engine`` still
-runs ``main()``.
-
-Phase 5 / S1 note: structural only. No behaviour change.
+Re-export facade. Pulls the public surface from the submodules (``helpers``,
+``schema``, ``months``, ``monthly``, ``simulate``, ``valuation``, ``report``)
+and exposes it as ``src.engine``. The CLI lives in ``cli.py`` and is reached
+through ``__main__.py`` so ``python -m src.engine`` runs ``main()``.
 """
 
 from __future__ import annotations
@@ -44,10 +41,10 @@ from .schema import (
     load_actuals,
 )
 
-# Valuation helpers (extracted in Phase 5 / S2).
+# Valuation helpers: what a property is worth on a given date.
 from .valuation import property_value_on
 
-# Monthly scaffolding and schedule assembly (extracted in Phase 5 / S3).
+# Monthly scaffolding and schedule assembly.
 from .monthly import (
     build_rate_lookup,
     derive_modelling_end,
