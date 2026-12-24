@@ -29,6 +29,11 @@ env/
 .DS_Store
 Thumbs.db
 
+# --- mortflow: private handoff notes (never commit) ---
+# Agent handoff, decisions, work packages and product planning live in _private/.
+# This repository is public, so those notes stay local; see _private/DOCS_MAP.md.
+_private/
+
 # --- mortflow: local config (never commit) ---
 # Copy paths.sample.yaml → paths.local.yaml and edit to point at your data.
 paths.local.yaml
