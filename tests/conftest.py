@@ -6,7 +6,8 @@ place, keeping the rest of the suite focused on behavioural assertions.
 
 Highlights
 ----------
-* Loads enabled properties from the resolved ``portfolio.yaml``.
+* Loads enabled properties from ``data_sample/portfolio.yaml`` so the suite
+  means the same thing on every machine (override with MORTGAGE_TEST_DATA_DIR).
 * Skips valuation-only properties (no bank actuals) so the mortgage-focused
   tests parametrise over mortgage properties only.
 * Supports ``--prop`` (case-insensitive substring filter) for selective runs.
@@ -34,6 +35,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import List
 
+import os
 import sys
 
 import pytest
@@ -45,13 +47,13 @@ if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
 # Engine API
-from src.engine import load_inputs, load_actuals, run_engine, compute_portal_style_metrics  # type: ignore
-# P2/S2: config-aware path resolution, shared with engine.py and the tools.
-from src.paths import resolve_data_dir, resolve_relative  # type: ignore
+from src.engine import load_inputs, load_actuals, run_engine, compute_portal_style_metrics  # type: ignore  # noqa: E402
+# Path helper shared with the engine and the tools (relative-path anchoring).
+from src.paths import resolve_relative  # type: ignore  # noqa: E402
 # The canonical slugify and "no mortgage" kind set live in the engine, so the
 # test harness, the tools and the engine cannot drift apart.
-from src.engine.helpers import slugify as _slugify  # type: ignore
-from src.engine.schema import VALUATION_ONLY_KINDS as _VALUATION_ONLY_KINDS  # type: ignore
+from src.engine.helpers import slugify as _slugify  # type: ignore  # noqa: E402
+from src.engine.schema import VALUATION_ONLY_KINDS as _VALUATION_ONLY_KINDS  # type: ignore  # noqa: E402
 
 
 # --------------------------- CLI options --------------------------------------
@@ -103,14 +105,31 @@ class Case:
     out_dir: Path
 
 
+def _test_data_dir() -> Path:
+    """Return the data folder whose portfolio.yaml drives the parametrised cases.
+
+    The bundled ``data_sample`` is the default, so the suite means the same
+    thing on every machine and never depends on a local paths.local.yaml or on
+    whichever real data folder that file points to. To run the behavioural
+    tests against another data folder on purpose, set MORTGAGE_TEST_DATA_DIR
+    to it (the golden master and the characterisation tests stay on the
+    sample either way).
+    """
+    override = os.environ.get("MORTGAGE_TEST_DATA_DIR")
+    if override is not None and override.strip() != "":
+        return Path(override).expanduser().resolve()
+    return _REPO_ROOT / "data_sample"
+
+
 def _load_cases(prop_filters: List[str]) -> List[Case]:
-    """Build the list of enabled mortgage properties from the resolved ``portfolio.yaml``.
+    """Build the list of enabled mortgage properties from the test data folder.
 
     A property is included when it's marked ``enabled``, is not valuation-only,
     and matches the optional ``--prop`` filters supplied on the command line.
-    The portfolio file is located via the shared resolver, and each property's
-    ``inputs`` and ``actuals`` are resolved relative to the ``portfolio.yaml``
-    folder so the data tree is self-contained and relocatable (P2/S2).
+    The portfolio file is ``data_sample/portfolio.yaml`` (see
+    ``_test_data_dir``), and each property's ``inputs`` and ``actuals`` are
+    resolved relative to the ``portfolio.yaml`` folder so the data tree is
+    self-contained and relocatable (P2/S2).
 
     P11/S2: valuation-only properties (owned outright, no bank actuals, such as
     Paragon C in PKR) are skipped. The ``case`` fixture feeds mortgage,
@@ -118,9 +137,7 @@ def _load_cases(prop_filters: List[str]) -> List[Case]:
     would also raise KeyError on ``p["actuals"]`` here.
     """
     pf = [p.lower() for p in (prop_filters or [])]
-    # P2/S2: locate portfolio.yaml via the resolver (CLI > env > paths.local.yaml > ./data).
-    # With no config this is <repo_root>/data/portfolio.yaml, so a plain repo-root run is unchanged.
-    port_path = resolve_data_dir() / "portfolio.yaml"
+    port_path = _test_data_dir() / "portfolio.yaml"
     raw = yaml.safe_load(port_path.read_text(encoding="utf-8"))
     props = raw.get("properties", []) if isinstance(raw, dict) else []
 

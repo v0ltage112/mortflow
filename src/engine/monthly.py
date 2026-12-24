@@ -471,7 +471,9 @@ def build_monthly_schedule(
     rows = []
     for _, r in months.iterrows():
         ymkey = int(r.ym)
-        pay = month_paid[ymkey]; extra = month_extras[ymkey]; lump = month_lumps[ymkey]
+        pay = month_paid[ymkey]
+        extra = month_extras[ymkey]
+        lump = month_lumps[ymkey]
         interest_used = month_interest_used[ymkey]
         principal = max(0.0, (pay + extra + lump) - interest_used)
 

@@ -11,5 +11,9 @@
 # Upgrading it can change reported holiday dates, so treat any upgrade as a
 # deliberate, reviewed step (see docs/calendar_maintenance.md), not a routine
 # bump.
+#
+# ruff: the linter (also run in CI). It checks the E4/E7/E9 (pycodestyle
+# errors) and F (pyflakes) rule groups; see [tool.ruff] in pyproject.toml.
 pytest==9.1.0
 holidays>=0.50
+ruff==0.17.8
