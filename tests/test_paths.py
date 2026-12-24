@@ -8,11 +8,10 @@ These tests pin the resolver contract introduced in P2/S1:
   leaving absolute paths untouched.
 
 The tests are deterministic on any machine: they set and clear their own
-environment variables via monkeypatch, and they skip the bare-default case when
-a local paths.local.yaml is present (which would legitimately override the
-repo defaults).
+environment variables via monkeypatch, and the bare-default cases stub out
+paths.local.yaml so the repo defaults are exercised everywhere (a real local
+file would legitimately override them, which used to hide a stale expectation).
 """
-import pytest
 from pathlib import Path
 
 from src.paths import resolve_data_dir, resolve_out_dir, resolve_relative
@@ -78,20 +77,24 @@ def test_cli_overrides_env_out_dir(tmp_path, monkeypatch):
     assert resolve_out_dir(str(cli_dir)).resolve() == cli_dir.resolve()
 
 
-def test_default_data_dir_is_repo_data(monkeypatch):
-    """With no CLI and no env, the data dir defaults to <repo>/data."""
-    # A local paths.local.yaml legitimately overrides the default; skip if present.
-    if (REPO_ROOT / "paths.local.yaml").exists():
-        pytest.skip("paths.local.yaml present; default would be overridden")
+def test_default_data_dir_is_repo_data_sample(monkeypatch):
+    """With no CLI, no env and no local config, the data dir is <repo>/data_sample.
+
+    The in-repo default is the tracked demo data, so a fresh clone runs with no
+    configuration; a real data folder is opted into through paths.local.yaml or
+    MORTGAGE_DATA_DIR.
+    """
+    # Neutralise any real paths.local.yaml so the default is exercised on every
+    # machine. Skipping instead would let a stale default pass unnoticed.
+    monkeypatch.setattr("src.paths._load_local_paths", lambda: {})
     # Ensure the environment does not interfere with the default lookup.
     monkeypatch.delenv("MORTGAGE_DATA_DIR", raising=False)
-    assert resolve_data_dir().resolve() == (REPO_ROOT / "data").resolve()
+    assert resolve_data_dir().resolve() == (REPO_ROOT / "data_sample").resolve()
 
 
 def test_default_out_dir_is_repo_out(monkeypatch):
-    """With no CLI and no env, the out dir defaults to <repo>/out."""
-    if (REPO_ROOT / "paths.local.yaml").exists():
-        pytest.skip("paths.local.yaml present; default would be overridden")
+    """With no CLI, no env and no local config, the out dir is <repo>/out."""
+    monkeypatch.setattr("src.paths._load_local_paths", lambda: {})
     monkeypatch.delenv("MORTGAGE_OUT_DIR", raising=False)
     assert resolve_out_dir().resolve() == (REPO_ROOT / "out").resolve()
 
