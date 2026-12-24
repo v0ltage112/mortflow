@@ -244,7 +244,10 @@ def main():
             in_path = resolve_relative(args.portfolio, p["inputs"])
             ac_path = resolve_relative(args.portfolio, p["actuals"])
             out_dir = out_root / _slug(p.get("out_dir", name))
-            print(f"[baseline] Building {'STRICT ' if args.strict_baseline else ''}baseline → {name} ({kind})")
+            # Plain ASCII arrow: a Windows console on the legacy code page
+            # (cp1252) cannot encode a non-ASCII character and the print would
+            # crash the run with UnicodeEncodeError.
+            print(f"[baseline] Building {'STRICT ' if args.strict_baseline else ''}baseline -> {name} ({kind})")
             k = _run_single(in_path, ac_path, out_dir, strict_baseline=args.strict_baseline)
             rows.append({"property_name": name, "property_kind": kind} | k)
 
@@ -258,7 +261,8 @@ def main():
         ap.error("--inputs and --actuals are both required when not using --portfolio")
 
     out_dir = out_root / _slug(args.inputs.parent.name)
-    print(f"[baseline] Building {'STRICT ' if args.strict_baseline else ''}baseline (single) → {out_dir}")
+    # Plain ASCII arrow: see the comment on the batch-mode line above.
+    print(f"[baseline] Building {'STRICT ' if args.strict_baseline else ''}baseline (single) -> {out_dir}")
     _run_single(args.inputs, args.actuals, out_dir, strict_baseline=args.strict_baseline)
     print(f"Wrote outputs to: {out_dir}")
 
