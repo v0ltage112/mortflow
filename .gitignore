@@ -36,7 +36,11 @@ _private/
 
 # --- mortflow: local config (never commit) ---
 # Copy paths.sample.yaml → paths.local.yaml and edit to point at your data.
+# Every *.local.yaml is per-machine and never committed: paths.local.yaml,
+# tenancy.local.yaml, private lender profiles, and any other local override.
+# The tracked *.sample.yaml templates stay in Git.
 paths.local.yaml
+*.local.yaml
 
 # --- mortflow: real data folder (never commit) ---
 # Your real data lives here (or on a synced cloud folder via paths.local.yaml).
