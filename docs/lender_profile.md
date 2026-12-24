@@ -13,7 +13,7 @@
 > 102%) are published BOI product rules, not personal data. Real money-market
 > rates stay off-repo in the private profile.
 >
-> Status (Phase 10, v2.0.0, shipped 2026-07-06): implemented. This profile is live in src/engine/profile.py (the loader plus effective-dated rule resolution) and src/engine/schema.py (resolve_overpayment_cap_allowance, overpayment_cap_for_contract, and resolve_breakage_reference). data/lenders/sample_lender.yaml ships committed; the real boi.local.yaml stays git-ignored. The overpayment cap, the breakage reference, the day-count, and the Modified Following payment-date convention resolve per the LP7 anchors as of v2.0.0. The cap and breakage resolvers are reference-only (no output figure consumes them yet); the payment-date convention is the one rule that changed engine output, driving the v2.0.0 golden re-baseline. This document remains the design brief; the live repo is the source of truth.
+> Status: implemented. This profile is live in src/engine/profile.py (the loader plus effective-dated rule resolution) and src/engine/schema.py (resolve_overpayment_cap_allowance, overpayment_cap_for_contract, and resolve_breakage_reference). The committed sample profile is data_sample/lenders/sample_lender.yaml; a real profile is a git-ignored <lender>.local.yaml (for example boi.local.yaml) in the same folder. The overpayment cap, the breakage reference, the day-count, and the Modified Following payment-date convention resolve per the LP7 anchors. As of v2.0.0 the payment-date convention is in force for projected dates (the v2.0.0 golden re-baseline). As of v2.2.0 the overpayment cap is an emitted figure: each monthly row carries overpayment_cap_allowance_eur, overpayment_cap_headroom_eur, the ok / approaching / breached overpayment_cap_flag and the context-only overpayment_cumulative_eur, and the allowance, headroom and flag also appear on the Summary sheet and the portfolio rollup; the normal run and the baseline run both apply it. The breakage reference stays reference-only (no output figure consumes it), and day-count is still read from the inputs file (modelling.day_count) rather than the profile. This document remains the design brief; the live repo is the source of truth.
 
 ## LP0. Purpose and scope
 
@@ -45,12 +45,18 @@ Two profiles exist:
 - boi: private, git-ignored. Carries the real BOI thresholds, the real breakage
   money-market-rate series, and the real rationale. Never committed.
 
-Proposed location, mirroring the existing local-vs-sample split (one shared
-profiles folder, not a copy per property):
+File layout, mirroring the existing local-vs-sample split (one shared
+profiles folder, not a copy per property). In the bundled sample:
+
+    data_sample/
+      lenders/
+        sample_lender.yaml        # committed
+
+In your own data folder (see docs/local_data.md) the same shape sits beside
+the property folders:
 
     data/
       lenders/
-        sample_lender.yaml        # committed
         boi.local.yaml            # git-ignored (real rules + rates)
 
 The *.local.yaml suffix reuses the gitignore convention already used by
@@ -106,8 +112,8 @@ Each version carries four rule groups:
 - overpayment_cap: the voluntary-overpayment allowance. See LP4.
 - breakage: the early-repayment-charge formula reference. See LP5.
 - payment_date_convention: how a scheduled date is adjusted off a non-working
-  day. Values: day_clamp (current engine behaviour, clamp to the given day of
-  month) or modified_following (locked target, LP7 and Section B).
+  day. Values: day_clamp (clamp to the given day of month, the pre-v2.0.0
+  behaviour) or modified_following (in force since v2.0.0, LP7 and Section B).
 - day_count: interest day-count basis. ACT/365 confirmed on both loans.
 
 ## LP4. Overpayment cap-basis catalog
@@ -124,9 +130,13 @@ different rule is a new catalog entry rather than a code change.
 - flat_eur_annual (catalog only): a fixed euro allowance per year, if a future
   lender uses one.
 
-The cap is not consumed by the engine today (it is read into overpayment_cap_pct
-and never used for a figure), so encoding it in the profile changes no current
-output. It is the foundation for the Phase 13/14 cap-headroom work.
+As of v2.2.0 the cap is consumed by the engine: the allowance per payment is
+resolved from the profile (max(percent * instalment, floor_eur) under the rule
+in force on the contract start_date) and emitted on the monthly schedule as
+overpayment_cap_allowance_eur, with the headroom, the ok / approaching /
+breached flag and a context-only lifetime cumulative beside it. The allowance,
+headroom and flag are also on the per-property Summary sheet and the portfolio
+rollup. The normal run and the baseline run both apply it.
 
 ## LP5. Breakage-fee formula catalog
 
@@ -200,7 +210,7 @@ contract-period/event date; breakage rates on the breakage-quote date.
 
 Committed sample profile:
 
-    # data/lenders/sample_lender.yaml  (committed, illustrative)
+    # data_sample/lenders/sample_lender.yaml  (committed, illustrative)
     lender_id: sample_lender
     display_name: "Sample Lender"
     rule_versions:
@@ -219,7 +229,7 @@ Committed sample profile:
 
 Private BOI profile (shape only; real values off-repo):
 
-    # data/lenders/boi.local.yaml  (git-ignored, real rules + rates)
+    # data/lenders/boi.local.yaml  (git-ignored, real rules + rates, in your own data folder)
     lender_id: boi
     display_name: "Bank of Ireland"
     rule_versions:
