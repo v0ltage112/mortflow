@@ -54,22 +54,24 @@ Changing the calendar moves projected payment dates, which moves the derived
 projected columns (interest, principal, balance, payoff) in the golden. That is
 expected. Re-baseline in one reviewed commit:
 
-    git switch phase10/contract-schema        # or a fresh working branch off main
+    git switch -c calendar/refresh-holidays main   # or your usual branch name
     git pull
     # 1. make the calendar edit above
     pip install -r requirements-dev.txt
     python -m tools.verify_calendar --from 2024 --to 2060   # expect: OK
-    pytest -q                                                # golden FAILS (dates moved) - expected
-    python tools/_rebaseline_golden.py                       # dry run: lists fixtures that will change
-    python tools/_rebaseline_golden.py --apply               # regenerate the fixtures
-    git diff tests/fixtures/golden                            # review: changes confined to projected dates + derived columns
-    pytest -q                                                 # expect: green
+    python -m pytest                                         # golden FAILS (dates moved) - expected
+    python -m tools.rebaseline_golden                        # dry run: lists fixtures that will change
+    python -m tools.rebaseline_golden --apply                # regenerate the fixtures
+    git diff tests/fixtures/golden                           # review: changes confined to projected dates + derived columns
+    python -m pytest                                         # expect: green
     git add src/engine/calendar_ie.py tools/verify_calendar.py tests/fixtures/golden
     git commit -m "calendar: refresh Irish holidays; re-baseline golden"
     git push
 
-`tools/_rebaseline_golden.py` is a throwaway helper: keep it out of commits
-(delete it after use) unless you decide to make it a permanent tool.
+`tools/rebaseline_golden.py` is a permanent tool: it regenerates every locked
+golden fixture from the bundled sample run (tools.baseline then tools.portfolio
+on data_sample/) and lists the files that would change. Keep the dry run in
+your review loop and use `--apply` only once the changed files look right.
 
 ## Why owned, not the library
 
