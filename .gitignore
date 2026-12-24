@@ -51,6 +51,10 @@ data/
 out/
 out_sample/
 
+# --- Tool caches ---
+.pytest_cache/
+.ruff_cache/
+
 # --- Environment / secrets ---
 .env
 *.env

@@ -1,0 +1,28 @@
+# .github/workflows/tests.yml -- lint and test on every push to main and PR.
+#
+# The suite is self-contained on a fresh clone: the parametrised tests run on
+# the bundled data_sample/ and the golden master pins the same sample, so no
+# secrets, real data or local config are needed here. The calendar cross-check
+# runs because requirements-dev.txt installs holidays.
+name: tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Install dependencies
+        run: pip install -r requirements.txt -r requirements-dev.txt
+      - name: Lint with ruff
+        run: ruff check .
+      - name: Run tests
+        run: python -m pytest
