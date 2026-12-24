@@ -176,6 +176,72 @@ def _read_sheet_names(workbook_path: Path) -> Tuple[str, ...]:
         wb.close()
 
 
+def _column_formats(worksheet) -> Dict[str, set]:
+    """Map each column header to the set of number formats its data cells carry.
+
+    Finance note: reading the header row and collecting the Excel number mask
+    of every data cell below it shows what a reviewer actually sees (a currency
+    symbol, a percent sign, a date layout) without depending on any figure.
+    """
+    headers = {
+        worksheet.cell(row=1, column=column).value: column
+        for column in range(1, worksheet.max_column + 1)
+    }
+    formats: Dict[str, set] = {}
+    for header, column in headers.items():
+        seen = set()
+        for row in range(2, worksheet.max_row + 1):
+            seen.add(worksheet.cell(row=row, column=column).number_format)
+        formats[str(header)] = seen
+    return formats
+
+
+def _summary_formats(worksheet) -> Dict[str, str]:
+    """Map each Summary metric label (column A) to the number format of its value (column B).
+
+    Finance note: the Summary sheet is a two-column metric/value list, so its
+    formatting is read row by row rather than by column header.
+    """
+    return {
+        str(worksheet.cell(row=row, column=1).value): worksheet.cell(row=row, column=2).number_format
+        for row in range(2, worksheet.max_row + 1)
+    }
+
+
+@pytest.mark.parametrize("shape", [s for s in KIND_SHAPES if s.slug == "property-a"], ids=["property-a"])
+def test_workbook_number_formats_locked(kind_outputs: Dict[str, Path], shape: KindShape) -> None:
+    """Money, percent and date cells keep their masks on each sheet of a real workbook.
+
+    Why we care
+    -----------
+    The golden master locks the Summary figures and the CSV values, but not the
+    Excel number formats. A broken currency mask, percent format or date layout
+    would leave every figure right and the workbook unreadable, so the masks a
+    reviewer sees on the Summary, Monthly and Valuation sheets are pinned here.
+    """
+    workbook_path = kind_outputs[shape.slug] / shape.workbook
+    wb = load_workbook(workbook_path)
+    try:
+        summary = _summary_formats(wb["Summary"])
+        assert summary["Bank running balance (as-of)"] == "€#,##0.00"
+        assert summary["Current annual rate"] == "0.00%"
+        assert summary["As of date (latest bank actual)"] == "yyyy-mm-dd"
+        # The cap status is text and keeps the default format.
+        assert summary["Overpayment cap status (as-of)"] == "General"
+
+        monthly = _column_formats(wb["Monthly"])
+        assert monthly["contractual"] == {"€#,##0.00"}
+        assert monthly["annual_rate"] == {"0.00%"}
+        assert monthly["month_start"] == {"yyyy-mm-dd"}
+
+        valuation = _column_formats(wb["Valuation"])
+        assert valuation["property_value"] == {"€#,##0.00"}
+        assert valuation["ltv_model_eom"] == {"0.00%"}
+    finally:
+        # Always release the file handle, even if an assertion raised.
+        wb.close()
+
+
 @pytest.mark.parametrize("shape", KIND_SHAPES, ids=[s.slug for s in KIND_SHAPES])
 def test_workbook_named_for_property(kind_outputs: Dict[str, Path], shape: KindShape) -> None:
     """Each property writes exactly one ``<slug>_model.xlsx`` workbook."""
