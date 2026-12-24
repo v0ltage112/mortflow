@@ -252,7 +252,7 @@ The pytest suite covers reconciliation tolerances, interest accrual, valuation b
 ```bash
 python -m pytest
 ```
-Expected: **296 passed, 0 skipped, 0 failed**.
+Expected: **297 passed, 0 skipped, 0 failed**.
 
 The parametrised behaviour tests always run against the bundled `data_sample/` folder, whatever a local `paths.local.yaml` points to; set `MORTGAGE_TEST_DATA_DIR` to run them against another data folder on purpose. The golden master (`tests/fixtures/golden/`) and the characterisation tests stay pinned to the sample either way. After an intentional change that moves locked outputs, re-capture the fixtures with `python -m tools.rebaseline_golden` (dry run) and `--apply`.
 

@@ -109,6 +109,25 @@ def test_ensure_date_parses_strings_and_dates():
     assert ensure_date("2024-03-05") == date(2024, 3, 5)
 
 
+def test_ensure_date_drops_the_time_part_of_datetimes_and_timestamps():
+    """A datetime or pandas Timestamp normalises to a plain date (BACKLOG-116).
+
+    Why we care
+    -----------
+    Both types pass ``isinstance(x, date)``, so before the fix a spreadsheet or
+    pandas value kept its time part and every downstream comparison against a
+    plain date was a type mismatch waiting to happen. The contract is one true
+    calendar date, so the type must be ``date`` exactly, not ``datetime``.
+    """
+    from_datetime = ensure_date(datetime(2024, 3, 5, 13, 45))
+    assert from_datetime == date(2024, 3, 5)
+    assert type(from_datetime) is date
+
+    from_timestamp = ensure_date(pd.Timestamp("2024-03-05 13:45"))
+    assert from_timestamp == date(2024, 3, 5)
+    assert type(from_timestamp) is date
+
+
 def test_pmt_zero_or_negative_term_returns_principal():
     """With no (or negative) remaining term the whole balance is due at once."""
     assert pmt(0.005, 0, 1000.0) == 1000.0
