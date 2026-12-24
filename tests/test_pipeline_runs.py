@@ -25,6 +25,7 @@ from pathlib import Path
 from typing import Dict, List
 
 import pytest
+import pandas as pd
 import yaml
 
 from src import runlog
@@ -372,6 +373,11 @@ def test_pipeline_runs_both_stages_and_records_the_run(tmp_path, monkeypatch):
     assert entries[0]["status"] == "ok"
     assert entries[0]["step_count"] == 2
     assert entries[0]["failed_steps"] == 0
+    # Every recorded fingerprint equals the bytes actually on disk.
+    for output in manifest["steps"][1]["outputs"]:
+        assert output["sha256"] == runlog.sha256_file(out_root / output["path"])
+    # The run record itself is never listed as a stage output.
+    assert all(not o["path"].startswith("runs/") for s in manifest["steps"] for o in s["outputs"])
 
 
 def test_failed_stage_is_recorded_and_stops_the_run(tmp_path, monkeypatch):
@@ -432,3 +438,144 @@ def test_pipeline_dry_run_survives_a_legacy_console_code_page(tmp_path):
 
     assert "UnicodeEncodeError" not in result.stderr, result.stderr[-1500:]
     assert result.returncode == 0, result.stderr[-1500:]
+
+
+def test_only_with_stage_baseline_is_a_usage_error(tmp_path, capsys):
+    """--only cannot combine with the baseline stage, which covers the whole portfolio."""
+    portfolio_path = _write_portfolio(tmp_path / "portfolio.yaml", [_sample_entry("Property A")])
+    code = pipeline.main(
+        [
+            "--portfolio", str(portfolio_path),
+            "--out", str(tmp_path / "out"),
+            "--only", "Property A",
+            "--stage", "baseline",
+            "--dry-run",
+        ]
+    )
+    assert code == 2
+    assert "baseline stage covers the whole portfolio" in capsys.readouterr().err
+
+
+def test_baseline_stage_with_no_mortgage_properties_has_nothing_to_run(tmp_path, capsys):
+    """A portfolio of valuation-only properties has no baseline to build; the pipeline says so."""
+    entries = [_sample_entry("Property C", property_kind="owned_outright", actuals=None)]
+    portfolio_path = _write_portfolio(tmp_path / "portfolio.yaml", entries)
+    out_root = tmp_path / "out"
+
+    code = pipeline.main(
+        ["--portfolio", str(portfolio_path), "--out", str(out_root), "--stage", "baseline"]
+    )
+
+    assert code == 0
+    assert "nothing to run" in capsys.readouterr().err
+    assert not out_root.exists()
+
+
+def test_stage_baseline_executes_and_records_only_the_baseline_step(tmp_path, monkeypatch):
+    """--stage baseline runs the baseline tool only and records that one step."""
+    monkeypatch.chdir(REPO_ROOT)
+    portfolio_path = _write_portfolio(tmp_path / "portfolio.yaml", [_sample_entry("Property A")])
+    out_root = tmp_path / "out"
+
+    code = pipeline.main(
+        ["--portfolio", str(portfolio_path), "--out", str(out_root), "--stage", "baseline"]
+    )
+
+    assert code == 0
+    # The baseline artefacts are there; the portfolio-stage artefacts are not.
+    assert (out_root / "property-a" / "baseline_kpis.xlsx").is_file()
+    assert (out_root / "property-a" / "csv" / "baseline_monthly.csv").is_file()
+    assert not (out_root / "property-a" / "property-a_model.xlsx").exists()
+    assert not (out_root / "portfolio_summary.xlsx").exists()
+
+    manifest = json.loads(next((out_root / "runs").glob("*/manifest.json")).read_text(encoding="utf-8"))
+    assert manifest["status"] == "ok"
+    assert [s["name"] for s in manifest["steps"]] == ["baseline"]
+    assert manifest["steps"][0]["targets"] == ["property-a"]
+
+
+def test_only_executes_the_portfolio_stage_for_one_property(tmp_path, monkeypatch):
+    """--only runs the engine and rollup for one property and skips the baseline stage."""
+    monkeypatch.chdir(REPO_ROOT)
+    entries = [_sample_entry("Property A"), _sample_entry("Property B")]
+    portfolio_path = _write_portfolio(tmp_path / "portfolio.yaml", entries)
+    out_root = tmp_path / "out"
+
+    code = pipeline.main(
+        ["--portfolio", str(portfolio_path), "--out", str(out_root), "--only", "Property B"]
+    )
+
+    assert code == 0
+    assert (out_root / "property-b" / "property-b_model.xlsx").is_file()
+    # Property A was not run and no baseline was built for anyone.
+    assert not (out_root / "property-a" / "property-a_model.xlsx").exists()
+    assert not (out_root / "property-b" / "baseline_kpis.xlsx").exists()
+    summary = pd.read_csv(out_root / "csv" / "portfolio_summary.csv")
+    assert list(summary["property_name"]) == ["Property B"]
+
+    manifest = json.loads(next((out_root / "runs").glob("*/manifest.json")).read_text(encoding="utf-8"))
+    assert [s["name"] for s in manifest["steps"]] == ["portfolio"]
+    assert manifest["steps"][0]["targets"] == ["property-b"]
+
+
+def test_two_runs_append_two_index_lines_and_keep_both_manifests(tmp_path, monkeypatch):
+    """Each finished run keeps its own manifest and appends one line to the index."""
+    monkeypatch.chdir(REPO_ROOT)
+    portfolio_path = _write_portfolio(tmp_path / "portfolio.yaml", [_sample_entry("Property A")])
+    out_root = tmp_path / "out"
+
+    # Two baseline-only runs keep this quick; the index and manifests are the subject.
+    for _ in range(2):
+        code = pipeline.main(
+            ["--portfolio", str(portfolio_path), "--out", str(out_root), "--stage", "baseline"]
+        )
+        assert code == 0
+
+    entries = [
+        json.loads(line)
+        for line in (out_root / "runs" / "index.jsonl").read_text(encoding="utf-8").splitlines()
+    ]
+    assert len(entries) == 2
+    assert entries[0]["run_id"] != entries[1]["run_id"]
+    manifests = list((out_root / "runs").glob("*/manifest.json"))
+    assert len(manifests) == 2
+    manifest_ids = sorted(json.loads(p.read_text(encoding="utf-8"))["run_id"] for p in manifests)
+    assert manifest_ids == sorted(entry["run_id"] for entry in entries)
+
+
+def test_stage_outputs_scopes_by_stage_and_never_counts_the_run_record(tmp_path):
+    """Stage outputs are the files each stage owns; the run record is excluded."""
+    property_dir = tmp_path / "property-a"
+    (property_dir / "csv").mkdir(parents=True)
+    (property_dir / "property-a_model.xlsx").write_bytes(b"workbook")
+    (property_dir / "csv" / "schedule_monthly.csv").write_text("a\n", encoding="utf-8")
+    (property_dir / "baseline_kpis.xlsx").write_bytes(b"baseline workbook")
+    (property_dir / "csv" / "baseline_monthly.csv").write_text("b\n", encoding="utf-8")
+    (tmp_path / "portfolio_summary.xlsx").write_bytes(b"rollup workbook")
+    (tmp_path / "portfolio_baseline_kpis.xlsx").write_bytes(b"rollup baseline workbook")
+    (tmp_path / "csv").mkdir()
+    (tmp_path / "csv" / "portfolio_summary.csv").write_text("p\n", encoding="utf-8")
+    run_dir = tmp_path / "runs" / "20260101T000000Z-abcdef"
+    run_dir.mkdir(parents=True)
+    (run_dir / "manifest.json").write_text("{}", encoding="utf-8")
+
+    baseline = {p.name for p in pipeline.stage_outputs(tmp_path, "baseline", ["property-a"])}
+    portfolio = {p.name for p in pipeline.stage_outputs(tmp_path, "portfolio", ["property-a"])}
+
+    assert baseline == {"baseline_kpis.xlsx", "baseline_monthly.csv", "portfolio_baseline_kpis.xlsx"}
+    assert {
+        "property-a_model.xlsx",
+        "schedule_monthly.csv",
+        "portfolio_summary.xlsx",
+        "portfolio_summary.csv",
+    } <= portfolio
+    assert "manifest.json" not in baseline and "manifest.json" not in portfolio
+
+
+def test_slug_falls_back_to_name_then_property():
+    """An entry's out_dir wins; otherwise the name is slugified, falling back to 'property'."""
+    assert pipeline._slug({"name": "Property A"}) == "property-a"
+    assert pipeline._slug({"name": "Property A", "out_dir": "custom-dir"}) == "custom-dir"
+    assert pipeline._slug({"name": "!!!"}) == "property"
+
+

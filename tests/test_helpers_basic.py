@@ -130,4 +130,3 @@ def test_slugify_normalises_names():
     assert slugify("  Property A  ") == "property-a"
     assert slugify("A&B (1)") == "a-b-1"
     assert slugify("") == ""
-

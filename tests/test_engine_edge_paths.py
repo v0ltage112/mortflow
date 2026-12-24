@@ -310,5 +310,3 @@ def test_payment_for_month_reads_instalment_then_refix_then_carry_forward():
     assert payment_for_month(
         term_reduction, second_start, 0.0475, 350000.0, no_months, 2123.44
     ) == 2123.44
-
-
