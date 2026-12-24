@@ -39,7 +39,7 @@ mortflow/
 │   └── lenders/                # Sample lender profile (committed, illustrative)
 │       └── sample_lender.yaml
 ├── data/                       # Your real data (gitignored; the default data folder when it holds portfolio.yaml)
-├── docs/                       # Technical docs (incl. local_data.md: using your own data; refactor_history.md)
+├── docs/                       # Technical docs (local_data.md, pipeline_runs.md, refactor_history.md and the model docs)
 ├── src/
 │   ├── engine/                 # Core daily ACT/365 engine package
 │   │   ├── __init__.py         # Re-export facade: the public API (run_engine, loaders, dataclasses)
@@ -63,11 +63,13 @@ mortflow/
 │   │   └── simulate.py         # Daily simulation loop + run_engine orchestrator
 │   ├── metrics.py              # Portfolio KPI helpers
 │   ├── paths.py                # Data/output path resolver (config layer)
+│   ├── runlog.py               # Run spine: run id, manifest, append-only run index
 │   └── tax.py                  # Tenancy loader + Form 11 logic
 ├── tools/
 │   ├── _resolve.py             # Tiny shim: prints the resolved data/out folder for the .bat files
 │   ├── baseline.py             # Baseline builder (portfolio or single)
 │   ├── bench_engine.py         # Dev-only timing probe for load + simulation
+│   ├── pipeline.py             # Ordered pipeline (baseline then portfolio) + run record
 │   ├── portfolio.py            # Portfolio runner + summary formatter
 │   ├── rebaseline_golden.py    # Re-captures the locked golden fixtures (dry run by default)
 │   ├── setup_local.py          # Writes paths.local.yaml to point at your own data
@@ -76,7 +78,7 @@ mortflow/
 ├── paths.sample.yaml           # Tracked template: copy to paths.local.yaml
 ├── paths.local.yaml            # Your machine's data/out paths (gitignored)
 ├── requirements.txt            # Minimal runtime dependencies
-├── run.bat                     # Windows helper: venv + baseline + portfolio (real data)
+├── run.bat                     # Windows helper: venv + pipeline (real data)
 ├── run_sample.bat              # Windows helper: runs against data_sample/ (no setup needed)
 └── README.md
 ```
@@ -168,7 +170,7 @@ On Windows, clone to a folder that is not inside a cloud-synced directory (for e
 
 Straight after cloning, run `run_sample.bat` (Windows) to execute a full run against the bundled sample data with no further setup. To use your own data instead, run `python -m tools.setup_local` once, or drop your data into the gitignored `data/` folder (see Data & output locations above and `docs/local_data.md`).
 
-`run.bat` provides a one-click path on Windows for real-data runs: it creates the virtual environment (if needed), installs dependencies, builds the baselines for the portfolio, and runs the regular portfolio batch. It reads the configured data and output folders, so it writes wherever `MORTGAGE_DATA_DIR` / `MORTGAGE_OUT_DIR` (or `paths.local.yaml`) point. When nothing is configured it stops with a message rather than quietly running the bundled sample data.
+`run.bat` provides a one-click path on Windows for real-data runs: it creates the virtual environment (if needed), installs dependencies, builds the baselines for the portfolio, and runs the regular portfolio batch through `tools.pipeline`, which also records the run under `out/runs/`. It reads the configured data and output folders, so it writes wherever `MORTGAGE_DATA_DIR` / `MORTGAGE_OUT_DIR` (or `paths.local.yaml`) point. When nothing is configured it stops with a message rather than quietly running the bundled sample data.
 
 ---
 
@@ -217,6 +219,17 @@ python -m tools.baseline --portfolio data/portfolio.yaml --out out/baseline --st
 
 For ad-hoc runs you can also call `tools.baseline` with `--inputs`/`--actuals`. The baseline folder contains `baseline_monthly.csv`, `baseline_reconcile.csv`, `baseline_events_daily.csv`, and `baseline_kpis.xlsx` per property, plus a portfolio KPI workbook when you run in batch mode.
 
+### Whole pipeline (baseline + portfolio + run record)
+
+`tools.pipeline` runs the two stages in their fixed order (baselines first, then the portfolio batch) and records the run: an id, the ordered stages, the inputs and outputs with a fingerprint each, timing, the code version and whether it succeeded. The record lands in `out/runs/<run_id>/manifest.json`, with one line per finished run in `out/runs/index.jsonl`; `docs/pipeline_runs.md` documents the schema.
+
+```bash
+python -m tools.pipeline --portfolio data/portfolio.yaml --out out
+python -m tools.pipeline --portfolio data/portfolio.yaml --dry-run   # print the ordered plan only
+```
+
+Portfolio entries run in `portfolio.yaml` file order by default; an optional `sequence:` integer on an entry sets an explicit order (lower runs first). `run.bat` and `run_sample.bat` call this tool, so an interactive run leaves the same record. The run record sits beside the existing outputs and never changes them.
+
 ---
 
 ## 🛠️ Configuration & data
@@ -239,7 +252,7 @@ The pytest suite covers reconciliation tolerances, interest accrual, valuation b
 ```bash
 python -m pytest
 ```
-Expected: **233 passed, 2 skipped, 0 failed**.
+Expected: **251 passed, 2 skipped, 0 failed**.
 
 The parametrised behaviour tests always run against the bundled `data_sample/` folder, whatever a local `paths.local.yaml` points to; set `MORTGAGE_TEST_DATA_DIR` to run them against another data folder on purpose. The golden master (`tests/fixtures/golden/`) and the characterisation tests stay pinned to the sample either way. After an intentional change that moves locked outputs, re-capture the fixtures with `python -m tools.rebaseline_golden` (dry run) and `--apply`.
 

@@ -91,6 +91,47 @@ def load_portfolio(p: Path) -> Dict:
     return raw
 
 
+def order_portfolio_entries(entries: List[Dict]) -> List[Dict]:
+    """Return portfolio entries in their declared run order.
+
+    Finance note: a portfolio can declare an explicit run order with a
+    ``sequence:`` integer on each entry (lowest first). Without any
+    ``sequence:`` key the file order is kept exactly as it is today, so
+    existing portfolios behave unchanged. Once any entry declares a sequence,
+    the sequenced entries run first in sequence order and any unsequenced
+    entries follow in file order; ties keep file order.
+
+    A non-integer sequence is a config error and raises, so a typo such as
+    ``sequence: first`` cannot silently reorder the run.
+    """
+    if not any(entry.get("sequence") is not None for entry in entries):
+        # No explicit ordering declared: file order is the sequence (unchanged).
+        return list(entries)
+
+    def _sequence_of(entry: Dict) -> int:
+        raw = entry["sequence"]
+        try:
+            return int(raw)
+        except (TypeError, ValueError):
+            raise ValueError(
+                f"portfolio entry {entry.get('name', '?')!r} has sequence {raw!r}; "
+                "use a whole number (lower runs first)"
+            )
+
+    # Validate every declared sequence up front so a typo fails loudly.
+    for entry in entries:
+        if entry.get("sequence") is not None:
+            _sequence_of(entry)
+
+    def _sort_key(pair):
+        index, entry = pair
+        if entry.get("sequence") is None:
+            return (1, 0, index)
+        return (0, _sequence_of(entry), index)
+
+    return [entry for _index, entry in sorted(enumerate(entries), key=_sort_key)]
+
+
 def run_engine_cli(inputs_path: Path, actuals_path: Optional[Path], out_dir: Path) -> None:
     """Run python -m src.engine once for a single property.
 
@@ -571,7 +612,8 @@ def main():
     args = ap.parse_args()
 
     port = load_portfolio(args.portfolio)
-    props = port["properties"]
+    # Optional explicit run order (`sequence:` per entry); file order otherwise.
+    props = order_portfolio_entries(port["properties"])
     if args.only:
         props = [p for p in props if str(p.get("name", "")) == args.only]
 

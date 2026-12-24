@@ -37,8 +37,8 @@ set "MORTGAGE_OUT_DIR=%~dp0out"
 for /f "delims=" %%i in ('python tools\_resolve.py data') do set "DATA_DIR=%%i"
 for /f "delims=" %%i in ('python tools\_resolve.py out') do set "OUT_DIR=%%i"
 
-python -m tools.baseline --portfolio "%DATA_DIR%\portfolio.yaml" --out "%OUT_DIR%" || goto :err
-python -m tools.portfolio --portfolio "%DATA_DIR%\portfolio.yaml" --out "%OUT_DIR%" || goto :err
+REM --- Pipeline: baselines first, then the portfolio run, with a run record ---
+python -m tools.pipeline --portfolio "%DATA_DIR%\portfolio.yaml" --out "%OUT_DIR%" || goto :err
 
 echo.
 echo Sample run complete.  Outputs in: "%OUT_DIR%"

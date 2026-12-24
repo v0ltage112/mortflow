@@ -59,11 +59,10 @@ if not exist "%DATA_DIR%\portfolio.yaml" (
   exit /b 1
 )
 
-REM --- Phase S0: build frozen baselines (contract + as-of) ---
-python -m tools.baseline --portfolio "%DATA_DIR%\portfolio.yaml" --out "%OUT_DIR%" || goto :err
-
-REM --- Regular portfolio run (XLSX + CSVs + summary) ---
-python -m tools.portfolio --portfolio "%DATA_DIR%\portfolio.yaml" --out "%OUT_DIR%" || goto :err
+REM --- Run the pipeline: baselines first, then the portfolio run ---
+REM     tools.pipeline runs the same two tools in order and records the run
+REM     under OUT_DIR\runs (run id, manifest, index). Outputs are unchanged.
+python -m tools.pipeline --portfolio "%DATA_DIR%\portfolio.yaml" --out "%OUT_DIR%" || goto :err
 
 echo.
 echo All runs complete. See "%OUT_DIR%"
