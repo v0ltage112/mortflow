@@ -73,7 +73,7 @@ from __future__ import annotations
 
 import sys
 from dataclasses import dataclass
-from datetime import timedelta
+from datetime import date, timedelta
 from typing import Dict, List, Optional, Tuple
 
 import numpy as np
@@ -247,6 +247,76 @@ class DailyRunResult:
     month_cap_allowance: Dict[int, Optional[float]]
 
 
+@dataclass(frozen=True)
+class _MonthContext:
+    """Plain-Python view of one prepared month row, read by the daily loop.
+
+    Finance note: the day-by-day walk asks the same few questions about the
+    current month on every single day - is today the payment day, did the bank
+    pay this month, what is the standing extra, when does interest post. This
+    object answers all of them once, up front, with ordinary Python values.
+
+    Technical note: the daily loop used to read those fields straight off a
+    pandas ``Series`` row (``mrow.recurring_extra`` and friends). Attribute
+    access on a Series goes through pandas' dtype lookups on every call, which
+    dominated the simulation's runtime. Every value here is the same value the
+    Series held; the prepared months DataFrame is unchanged and still travels
+    to the schedule assembly inside ``DailyRunResult``.
+    """
+
+    ym: int
+    month_num: int
+    pay_date: Optional[date]
+    has_actual_payment: bool
+    actual_payment_total: float
+    recurring_extra: float
+    actual_interest_post_date: Optional[date]
+    actual_interest_amount: float
+    eom_date: date
+
+
+def _build_month_context(months: pd.DataFrame) -> Dict[int, _MonthContext]:
+    """Return the per-``YYYYMM`` plain-Python month rows for the daily loop.
+
+    Finance note: converts each prepared month row into fixed, ready-to-use
+    facts (the payment date, whether the bank paid, the standing extra, and the
+    interest posting date and amount) so the day-by-day walk never re-reads or
+    re-coerces the same month data.
+
+    Technical note: one pass over the rows replaces the per-day pandas Series
+    attribute access. ``recurring_extra`` and ``actual_interest_amount`` keep
+    the original ``value or 0.0`` coercion so a missing figure still reads as
+    zero (and a NaN still reads as NaN). The payment date keeps the original
+    precedence: the bank's actual date when present, otherwise the projected
+    default date, otherwise none.
+    """
+    ctx: Dict[int, _MonthContext] = {}
+    for rec in months.to_dict("records"):
+        ym = int(rec["ym"])
+        actual_pay = rec.get("actual_payment_date")
+        default_pay = rec.get("default_payment_date")
+        if pd.notna(actual_pay):
+            pay_date = ensure_date(actual_pay)
+        elif pd.notna(default_pay):
+            pay_date = ensure_date(default_pay)
+        else:
+            pay_date = None
+        post_raw = rec.get("actual_interest_post_date")
+        post_date = ensure_date(post_raw) if pd.notna(post_raw) else None
+        ctx[ym] = _MonthContext(
+            ym=ym,
+            month_num=int(rec["month_num"]),
+            pay_date=pay_date,
+            has_actual_payment=bool(rec["actual_payment_total"] > 0),
+            actual_payment_total=float(rec["actual_payment_total"]),
+            recurring_extra=float(rec["recurring_extra"] or 0.0),
+            actual_interest_post_date=post_date,
+            actual_interest_amount=float(rec["actual_interest_amount"] or 0.0),
+            eom_date=ensure_date(rec["eom"]),
+        )
+    return ctx
+
+
 def _simulate_daily(inputs: Inputs, actuals: pd.DataFrame) -> DailyRunResult:
     """Walk the loan day by day, returning the raw event log and month totals.
 
@@ -271,17 +341,18 @@ def _simulate_daily(inputs: Inputs, actuals: pd.DataFrame) -> DailyRunResult:
     months = month_tables(inputs, actuals)
 
     # ------------------------------------------------------------------
-    # Precompute month lookups to avoid per-day DataFrame slicing.  The
-    # simulation loop is tight and runs for potentially thousands of days, so
-    # we prefer constant-time lookups over repeated groupby operations.
+    # Precompute month lookups so the daily loop reads plain Python values
+    # instead of pandas rows. The simulation runs for potentially thousands of
+    # days and asks each month the same few questions on every one of them, so
+    # the answers are settled once here.
     # ------------------------------------------------------------------
     months = months.copy()
-    months["pay_date"] = months.apply(
-        lambda r: r.actual_payment_date if pd.notna(r.actual_payment_date) else r.default_payment_date,
-        axis=1
-    )
+    months["pay_date"] = [
+        (actual if pd.notna(actual) else default)
+        for actual, default in zip(months["actual_payment_date"], months["default_payment_date"])
+    ]
     months["has_actual_payment"] = months["actual_payment_total"] > 0
-    months_by_ym = {int(r.ym): r for _, r in months.iterrows()}
+    month_ctx = _build_month_context(months)
 
     # One-off lump-sum overpayments keyed by exact date for O(1) lookups.
     lumps_by_date = {ensure_date(x["date"]): float(x["amount"]) for x in inputs.lump_sums} if inputs.lump_sums else {}
@@ -304,36 +375,49 @@ def _simulate_daily(inputs: Inputs, actuals: pd.DataFrame) -> DailyRunResult:
     # In scheduled months: only 'true' merges extras into the Payment
     scheduled_merge_extras = (merge_mode == "true")
 
-    # Per-month collector dictionaries – keyed by ``YYYYMM`` integers.
-    month_interest_used: Dict[int, float] = {int(r.ym): 0.0 for _, r in months.iterrows()}
-    month_paid: Dict[int, float] = {int(r.ym): 0.0 for _, r in months.iterrows()}
-    month_extras: Dict[int, float] = {int(r.ym): 0.0 for _, r in months.iterrows()}
-    month_lumps: Dict[int, float] = {int(r.ym): 0.0 for _, r in months.iterrows()}
-    month_rate: Dict[int, float] = {int(r.ym): rate_of(int(r.month_num)) for _, r in months.iterrows()}
-    # Phase 7 / S2: agreed (or projected) contractual instalment per month.
-    # Seeded at zero for every month and populated on payment days. Additive and
+    # Per-month collector dictionaries - keyed by ``YYYYMM`` integers.
+    month_interest_used: Dict[int, float] = {}
+    month_paid: Dict[int, float] = {}
+    month_extras: Dict[int, float] = {}
+    month_lumps: Dict[int, float] = {}
+    month_rate: Dict[int, float] = {}
+    # Agreed (or projected) contractual instalment per month. Seeded at zero for
+    # every month and populated on payment days. Additive and read-only: it
+    # never feeds back into the balance or any conserved total.
+    month_contractual: Dict[int, float] = {}
+    # Per-payment BOI overpayment-cap allowance in euro, keyed by YYYYMM. Seeded
+    # None (not 0.0) so "no allowance resolved" stays distinct from a real zero,
+    # and populated on payment days from the contract in effect. Additive and
     # read-only: it never feeds back into the balance or any conserved total.
-    month_contractual: Dict[int, float] = {int(r.ym): 0.0 for _, r in months.iterrows()}
-    # Phase 12 / S1: per-payment BOI overpayment-cap allowance in euro, keyed by
-    # YYYYMM. Seeded None (not 0.0) so \"no allowance resolved\" stays distinct
-    # from a real zero, and populated on payment days from the contract in
-    # effect. Additive and read-only: it never feeds back into the balance or
-    # any conserved total.
-    month_cap_allowance: Dict[int, Optional[float]] = {int(r.ym): None for _, r in months.iterrows()}
+    month_cap_allowance: Dict[int, Optional[float]] = {}
+
+    # One pass seeds every collector for every prepared month (the loop used to
+    # re-walk the month frame once per collector).
+    for month in month_ctx.values():
+        month_interest_used[month.ym] = 0.0
+        month_paid[month.ym] = 0.0
+        month_extras[month.ym] = 0.0
+        month_lumps[month.ym] = 0.0
+        month_rate[month.ym] = rate_of(month.month_num)
+        month_contractual[month.ym] = 0.0
+        month_cap_allowance[month.ym] = None
 
     # Event log (only days where something happens).
     events: List[Dict] = []
 
     # Daily walk ----------------------------------------------------------------
+    # The day-count divisor is fixed for the whole run, so it is settled once
+    # here rather than recomputed on every simulated day.
+    divisor = day_count_divisor(inputs.day_count)
     cur = start
     while cur <= end and balance > 0.01:
         ym = ym_int(cur)
-        mrow = months_by_ym[ym]
-        mnum = int(mrow.month_num)
+        mrow = month_ctx[ym]
+        mnum = mrow.month_num
         annual = month_rate[ym]
 
         # Accrual for the day ----------------------------------------------------
-        daily_rate = annual / day_count_divisor(inputs.day_count)
+        daily_rate = annual / divisor
         accrued += balance * daily_rate
 
         # Snapshot start-of-day principal (excl. unposted interest).
@@ -342,18 +426,18 @@ def _simulate_daily(inputs: Inputs, actuals: pd.DataFrame) -> DailyRunResult:
         loan_cleared_today = False
 
         # Values used regardless of whether today is a payment day or not.
-        recurring_amt = float(mrow.recurring_extra or 0.0)
+        recurring_amt = mrow.recurring_extra
         lump_today = float(lumps_by_date.get(cur, 0.0))
         payment_today = 0.0
         extra_today = 0.0
         base_sched: Optional[float] = None
 
-        is_payment_day = (pd.notna(mrow.pay_date) and ensure_date(mrow.pay_date) == cur)
-        has_actual_payment = bool(mrow.has_actual_payment)
+        is_payment_day = (mrow.pay_date is not None and mrow.pay_date == cur)
+        has_actual_payment = mrow.has_actual_payment
 
         if is_payment_day and has_actual_payment:
             # ACTUAL month: the bank decided the debit; optionally un-merge extras.
-            payment_today = float(mrow.actual_payment_total)
+            payment_today = mrow.actual_payment_total
             if not actuals_merge_extras and recurring_amt > 0.0:
                 # Split bank debit into base + extra, capped by the actual amount
                 base = max(0.0, payment_today - recurring_amt)
@@ -427,13 +511,14 @@ def _simulate_daily(inputs: Inputs, actuals: pd.DataFrame) -> DailyRunResult:
         # Logic to calculate potential interest posting amount
         interest_to_post = 0.0
         should_post_interest = False
-        post_date = mrow.actual_interest_post_date if pd.notna(mrow.actual_interest_post_date) else eom(cur)
-        post_date = ensure_date(post_date)
-        
+        # Interest posts on the bank's posting date when one is known, otherwise
+        # at that month's end (resolved once for the month, not per day).
+        post_date = mrow.actual_interest_post_date or mrow.eom_date
+
         if cur == post_date:
             should_post_interest = True
-            if (mrow.actual_interest_amount or 0.0) > 0:
-                interest_to_post = float(mrow.actual_interest_amount)
+            if mrow.actual_interest_amount > 0:
+                interest_to_post = mrow.actual_interest_amount
             else:
                 interest_to_post = round(accrued, 2)
 
