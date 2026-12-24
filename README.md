@@ -14,7 +14,7 @@ The code is decoupled from where its data and outputs live. Clone the repo anywh
 - **Multi-property toggles** – each property declares a *kind* (investment, primary residence, owned-outright) and mortgage / tax / valuation switch independently; an owned-outright property runs a no-mortgage valuation-only path.
 - **Bank reconciliation** – running balance comparison, portal snapshots, and tolerances are tracked so the model stays aligned with the bank feed.
 - **Tax reporting** – tenancy metadata and occupancy windows drive the Form 11 `TaxYear`, `TaxAudit`, and `TenancyLog` sheets when tax is enabled.
-- **Valuation & LTV analytics** – valuation blocks and HPI-style growth factors feed portfolio KPIs such as `property_value_asof` and `ltv_asof`.
+- **Valuation & LTV analytics** – valuation blocks and growth assumptions drive the monthly `property_value`, `ltv_model_eom` and `ltv_bank_eom` columns, and the portfolio rollup's `property_value`, `native_value` and `ltv`.
 - **Portfolio + baseline tooling** – the portfolio runner auto-discovers every enabled property from `portfolio.yaml` (adding one is a config change, no code edit), produces a formatted summary workbook, and pre-computes "strict" contractual baselines for reconciliations.
 - **Currency-aware rollup** – each property carries its own currency and `native_value`; the portfolio summary reports a per-currency total (`portfolio_totals_by_currency.csv` and a matching workbook sheet) and never sums a non-euro property into the euro aggregate.
 - **Portable paths** – data and output locations are resolved from config (CLI flag, environment variable, or `paths.local.yaml`), so the code and your private data can live in separate places on any machine.
@@ -58,6 +58,7 @@ mortflow/
 ├── tools/
 │   ├── baseline.py             # Baseline builder (portfolio or single)
 │   ├── portfolio.py            # Portfolio runner + summary formatter
+│   ├── rebaseline_golden.py    # Re-captures the locked golden fixtures (dry run by default)
 │   ├── setup_local.py          # Writes paths.local.yaml to point at your own data
 │   └── verify_calendar.py      # Holiday cross-check against the holidays library (dev)
 ├── tests/                      # Pytest coverage for engine, tax, metrics, paths

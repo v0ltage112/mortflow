@@ -151,14 +151,14 @@ WHERE and HOW to fix (pick one):
        adjust the allow-list flags at the top of tools/verify_calendar.py
 
 THEN re-baseline (any calendar change moves projected dates):
-  git switch phase10/contract-schema      # or a fresh branch off main
+  git switch -c calendar/refresh-holidays main   # or your usual branch name
   git pull
   # make the edit above
   pip install -r requirements-dev.txt
   python -m tools.verify_calendar --from 2024 --to 2060    # expect: OK
-  python tools/_rebaseline_golden.py --apply               # regenerate goldens
+  python -m tools.rebaseline_golden --apply                # regenerate goldens
   git diff tests/fixtures/golden                            # review: dates + derived only
-  pytest -q                                                 # expect: green
+  python -m pytest                                          # expect: green
   git add src/engine/calendar_ie.py tools/verify_calendar.py tests/fixtures/golden
   git commit -m \"calendar: refresh Irish holidays; re-baseline golden\"
   git push
