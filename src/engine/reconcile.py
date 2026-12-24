@@ -1,5 +1,6 @@
 # src/engine/reconcile.py
-"""Model-versus-bank reconciliation for the mortgage engine.
+"""
+Model-versus-bank reconciliation for the mortgage engine.
 
 Finance-readable summary
 ------------------------
@@ -15,20 +16,13 @@ numbers that were produced elsewhere.
 
 Technical summary
 -----------------
-Holds ``build_reconcile``, lifted verbatim from ``run_engine`` in
-``simulate.py`` in Phase 5 / S4. It consumes the finished ``events_df`` (the
+Holds ``build_reconcile``. It consumes the finished ``events_df`` (the
 model event log) and the bank ``actuals`` frame, joins the Payment/Interest
 rows on ``[bank_date, type]``, coerces the two balance columns to numeric, and
 derives ``diff_model_minus_bank`` plus the four tolerance labels
 (``ok_within_1c``, ``ok_within_abs_eur``, ``ok_label``, ``ok_reason``). The
 absolute-euro threshold is read from ``inputs.reconcile_ok_abs_eur``. The
 function depends only on ``pandas`` and never imports ``simulate``.
-
-Phase 5 / S4 note: pure relocation. The join keys, the diff direction (model
-minus bank), and the tolerance defaults are unchanged. The roughly EUR 300
-accepted model-vs-bank gap is data, not logic, and is untouched here. The
-golden master still reads 46 passed, 2 skipped, plus the S1 characterization
-test.
 """
 
 from __future__ import annotations

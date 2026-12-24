@@ -39,20 +39,27 @@ mortflow/
 │   └── lenders/                # Sample lender profile (committed, illustrative)
 │       └── sample_lender.yaml
 ├── data/                       # Your real data (gitignored; the default data folder when it holds portfolio.yaml)
-├── docs/                       # Technical docs (incl. local_data.md: using your own data)
+├── docs/                       # Technical docs (incl. local_data.md: using your own data; refactor_history.md)
 ├── src/
 │   ├── engine/                 # Core daily ACT/365 engine package
 │   │   ├── __init__.py         # Re-export facade: the public API (run_engine, loaders, dataclasses)
-│   │   ├── __main__.py         # CLI entry point (python -m src.engine); branches on property kind
+│   │   ├── __main__.py         # Module entry (python -m src.engine) -> cli.main()
+│   │   ├── cli.py              # CLI: args, engine run, tax, writer calls; branches on property kind
 │   │   ├── calendar_ie.py      # Irish business-day calendar + payment-date convention
 │   │   ├── helpers.py          # Generic date + numeric helpers (incl. growth_to_decimal)
-│   │   ├── schema.py           # Input dataclasses + YAML/CSV loaders; property kind + module toggles
+│   │   ├── kinds.py            # Property kind taxonomy (toggles, aliases, "no mortgage" test)
+│   │   ├── models.py           # Input dataclasses (rate path, contracts, loan, inputs)
+│   │   ├── schema.py           # YAML/CSV loaders + re-export facade for the input shapes
+│   │   ├── resolvers.py        # Profile-derived overpayment-cap + breakage reference resolvers
 │   │   ├── profile.py          # Effective-dated lender rulebook
 │   │   ├── valuation.py        # Property value + LTV helpers
 │   │   ├── valuation_only.py   # No-mortgage valuation-only path (value over time, no loan)
-│   │   ├── monthly.py          # Rate lookup, month scaffolding, monthly schedule
+│   │   ├── months.py           # Rate lookup, modelling horizon, month scaffolding
+│   │   ├── monthly.py          # Monthly schedule assembly + overpayment-cap flag policy
 │   │   ├── reconcile.py        # Model-vs-bank reconcile + tolerance labels
-│   │   ├── report.py           # Output writer: CSV + Excel, honours the output.* knobs
+│   │   ├── report.py           # Worksheet formatting + summary metrics + shared writer shapes
+│   │   ├── summary.py          # Headline Summary figures derived from a finished run
+│   │   ├── writer.py           # Per-property workbook + CSV writer (honours the output.* knobs)
 │   │   └── simulate.py         # Daily simulation loop + run_engine orchestrator
 │   ├── metrics.py              # Portfolio KPI helpers
 │   ├── paths.py                # Data/output path resolver (config layer)
@@ -60,6 +67,7 @@ mortflow/
 ├── tools/
 │   ├── _resolve.py             # Tiny shim: prints the resolved data/out folder for the .bat files
 │   ├── baseline.py             # Baseline builder (portfolio or single)
+│   ├── bench_engine.py         # Dev-only timing probe for load + simulation
 │   ├── portfolio.py            # Portfolio runner + summary formatter
 │   ├── rebaseline_golden.py    # Re-captures the locked golden fixtures (dry run by default)
 │   ├── setup_local.py          # Writes paths.local.yaml to point at your own data

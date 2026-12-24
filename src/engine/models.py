@@ -61,8 +61,8 @@ class ContractualStep:
     amount\". Steps the bank has not confirmed yet are simply left out of the
     ladder, and the engine keeps falling back to the recalculated model PMT,
     which is clearly a projection rather than an agreed figure. This is the
-    agreed-terms source of truth that the Phase 7 payment attribution reconciles
-    the observed bank debit against; on its own it changes no modelled number.
+    agreed-terms source of truth that the payment attribution reconciles the
+    observed bank debit against; on its own it changes no modelled number.
     """
 
     start_month: int        # 1-based model month from drawdown this step applies from
@@ -70,12 +70,12 @@ class ContractualStep:
     source: str = "agreed"  # 'agreed' (bank-confirmed) | 'projection' (model PMT fallback)
 
 
-# --- Phase 10 / S1: date-based contract model (additive) ---
+# --- Date-based contract model ---
 # Section A of docs/contract_data_model.md replaces the month-number rate model
 # with a date-based contracts array: loan-level facts (one drawdown of new money)
-# separated from contract-level facts (a sequence of rate agreements). As of
-# Phase 10 / S2 the rate path and the recurring overpayment are consumed from
-# these shapes; the legacy fields remain as the fallback for un-migrated files.
+# separated from contract-level facts (a sequence of rate agreements). The rate
+# path and the recurring overpayment are consumed from these shapes; the legacy
+# fields remain as the fallback for un-migrated files.
 
 @dataclass
 class FollowOn:
@@ -204,7 +204,7 @@ class OutputConfig:
     gate which files appear, which currency symbol the workbook uses, and which
     sub-folder the CSVs land in. The defaults match what the engine wrote before
     these knobs were honoured, so an unchanged config produces an unchanged set
-    of files (bar the Phase 8 csv/ sub-folder, which is the new default layout).
+    of files (bar the csv/ sub-folder, which is the default layout).
     """
 
     write_excel: bool = True            # write the .xlsx workbook
@@ -212,7 +212,7 @@ class OutputConfig:
     include_daily_events: bool = True   # include the daily events sheet + events_daily.csv
     currency: str = "EUR"               # ISO code; selects the workbook money symbol
     locale: str = "en_IE"               # locale tag; recorded (see note below)
-    # Phase 8 / S3: sub-folder under each property's output directory that every
+    # Sub-folder under each property's output directory that every
     # CSV is written into; the headline .xlsx stays at the property root. Default
     # \"csv\" gives <slug>_model.xlsx + csv/. An empty string (or null) restores the
     # flat layout with the CSVs beside the workbook.
@@ -226,7 +226,7 @@ class PaymentHoliday:
     Finance note: a payment holiday is a period where the borrower pays reduced
     or no instalments and unpaid interest may be capitalised. Activating one
     changes the early-month figures and therefore the locked golden master, so
-    Phase 6 deliberately only reads and validates the block. Turning it into
+    the loader deliberately only reads and validates the block. Turning it into
     real schedule behaviour is a separate, validated, re-baselined change.
     """
 
@@ -260,7 +260,7 @@ class Inputs:
     lump_sums: List[dict]               # exact-date one-offs: {date, amount}
     modelling_end_date: Optional[date]
     day_count: str = "ACT/365"
-    # Phase 2: how to treat recurring extras when there *is* a bank payment line that month.
+    # How to treat recurring extras when there *is* a bank payment line that month.
     # \"true\"  -> assume extra included in the bank Payment (suppress separate Extra)
     # \"false\" -> always post a separate Extra
     # \"auto\"  -> behave like \"true\" (default)
@@ -269,24 +269,24 @@ class Inputs:
     valuation_blocks: List[ValuationBlock] = field(default_factory=list)
     reconcile_ok_abs_eur: float = 0.01
     posting_order: str = "debit_then_post"  # 'debit_then_post' | 'post_then_debit'
-    # Phase 6 / S2: identity + module toggles. Optional default keeps the
+    # Identity + module toggles. Optional default keeps the
     # dataclass field order valid; load_inputs always populates it.
     meta: Optional[PropertyMeta] = None
-    # Phase 6 / S4: output artefact switches + currency/locale. Optional default
+    # Output artefact switches + currency/locale. Optional default
     # keeps the dataclass field order valid; load_inputs always populates it.
     output: OutputConfig = field(default_factory=OutputConfig)
-    # Phase 6 / S4: parsed-and-validated payment-holiday windows. Not applied to
-    # the schedule yet (parse-and-defer); kept so a future phase can activate it.
+    # Parsed-and-validated payment-holiday windows. Not applied to
+    # the schedule yet (parse-and-defer); kept so a future change can activate it.
     payment_holidays: List[PaymentHoliday] = field(default_factory=list)
-    # Phase 7 / S1: the agreed contractual ladder and the dedicated tolerance for
+    # The agreed contractual ladder and the dedicated tolerance for
     # the payment-level Difference column. Both are optional with behaviour-
     # preserving defaults: an empty ladder means the engine keeps using
-    # known_first_payment and the RecalculatePayment fallback exactly as before,
-    # and the tolerance is unused until S3 emits the column.
+    # known_first_payment and the RecalculatePayment fallback, and the tolerance
+    # is the threshold the Difference column is flagged against.
     contractual_ladder: List[ContractualStep] = field(default_factory=list)
     payment_unattributed_ok_abs_eur: float = 0.01
 
-    # --- NEW in Phase 10 / S1: append after the last existing field ---
+    # --- Contract, loan and lender-profile fields ---
     # The new date-based contract schema and the resolved lender profile,
     # parsed additively. Defaults keep legacy files (no `contracts:` key)
     # byte-identical: no contracts, no loan_v2, no profile.
@@ -302,7 +302,7 @@ class Inputs:
         never mutates the baseline in place. ``inputs.copy(merge_extra_mode=...)``
         returns an independent Inputs with just those fields changed; the
         original is untouched. ``.clone()`` is an alias. Design decision #5 and
-        the foundation for the Phase 14 clone-and-perturb scenarios.
+        the foundation for clone-and-perturb scenarios.
         """
         return replace(self, **changes)
 

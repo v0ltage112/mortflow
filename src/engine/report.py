@@ -1,5 +1,6 @@
 # src/engine/report.py
-"""Excel formatting and portal-style summary metrics.
+"""
+Excel formatting and portal-style summary metrics.
 
 Finance-readable summary
 ------------------------
@@ -16,26 +17,6 @@ Technical summary
 Worksheet helpers ``_add_table`` and ``_format_sheet`` plus the
 ``compute_portal_style_metrics`` calculation. The metric reuses
 ``rate_lookup_for`` from ``.simulate`` to re-accrue interest day by day.
-
-Phase 5 / S1 note: lifted verbatim out of the original ``src/engine.py`` \"XLSX
-helpers\" and \"Portal-style Summary metrics\" sections. Behaviour is unchanged;
-only the module header, per-function finance notes, and the stderr status line
-were added.
-
-Phase 6 / S4 note: currency formatting is now data-driven. ``money_number_format``
-maps an ISO currency code to the Excel money mask, and ``_format_sheet`` takes an
-optional ``money_format`` argument. Both default to the original euro mask
-(``€#,##0.00``), so every pre-S4 caller and the locked outputs are unchanged; the
-CLI and the valuation-only path pass the currency-derived mask so the ``output``
-block's ``currency`` knob is honoured in one place.
-
-Phase 10 / S2 note: the portal metric's interest re-accrual is repointed onto
-the contracts model. It now calls ``rate_lookup_for(inputs)`` (contracts, with a
-rate_blocks fallback) instead of ``build_rate_lookup(inputs.rate_blocks)``.
-Contracts reproduce the same per-month rate, so the portal principal and
-year-to-date interest are byte-identical. ``day_count`` stays sourced from
-``inputs.day_count``; sourcing it from the lender profile is deferred to a later
-session so the golden accrual divisor does not move here.
 """
 
 from __future__ import annotations
@@ -55,7 +36,7 @@ from .schema import Inputs
 from .monthly import rate_lookup_for
 
 
-# Phase 6 / S4: map an ISO currency code to the symbol shown in front of money
+# Map an ISO currency code to the symbol shown in front of money
 # values in the workbook. EUR maps to the exact euro mask the engine used before
 # these knobs were honoured, so the default keeps locked outputs unchanged.
 CURRENCY_SYMBOLS: Dict[str, str] = {
@@ -64,7 +45,7 @@ CURRENCY_SYMBOLS: Dict[str, str] = {
     "USD": "$",
 }
 
-# The euro mask the engine used before S4. Kept as the default everywhere so an
+# The euro mask the engine has always used. Kept as the default everywhere so an
 # unchanged config formats money exactly as it did before.
 DEFAULT_MONEY_FORMAT = "€#,##0.00"
 
@@ -142,9 +123,9 @@ def format_sheet(ws, money_cols=None, pct_cols=None, date_cols=None, freeze=True
 
     Finance note: this only controls how numbers look (money, percent, dates) and
     column widths in the workbook. The underlying values are untouched, so it has
-    no effect on the model's results. ``money_format`` defaults to the euro mask
-    used before S4; the CLI passes a currency-derived mask so the ``output``
-    block's ``currency`` knob is honoured without changing any figure.
+    no effect on the model's results. ``money_format`` defaults to the euro mask;
+    the writer passes a currency-derived mask so the ``output`` block's
+    ``currency`` knob is honoured without changing any figure.
     """
     money_cols = set(money_cols or [])
     pct_cols = set(pct_cols or [])

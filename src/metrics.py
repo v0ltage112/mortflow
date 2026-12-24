@@ -157,7 +157,7 @@ def _kpis_from_monthly_only(monthly: pd.DataFrame) -> KPIBundle:
     k: KPIBundle = {}
     k["total_interest"] = _sum_or_zero(monthly, "interest_used")
     k["total_principal"] = _sum_or_zero(monthly, "principal_paid")
-    # Phase 7 / S4: the monthly schedule now carries the final attribution
+    # The monthly schedule now carries the final attribution
     # vocabulary; payment_amount and extra_amount are retired. Report the agreed
     # split instead. total_paid_all stays the conserved full debit by reading the
     # total_paid column directly (equal to the old base + extra + lump sum to the
@@ -215,7 +215,7 @@ def _next_payment_from_monthly(
     r = m.iloc[0]
     return {
         "next_payment_date": _to_date(r["_pdate"]),
-        # Phase 7 / S4: payment_amount is retired; the contractual instalment is
+        # Payment_amount is retired; the contractual instalment is
         # its direct successor as the "next scheduled payment" figure.
         "next_payment_amount": float(r["contractual"]),
     }
@@ -298,17 +298,17 @@ def compute_baseline_kpis(*args, **kwargs) -> KPIBundle:
     """
 
     # ------------------------------------------------------------------
-    # Phase 1 – Normalise positional/keyword arguments.
+    # – Normalise positional/keyword arguments.
     # ------------------------------------------------------------------
     inputs, monthly, events = _normalise_arguments(args, kwargs)
 
     # ------------------------------------------------------------------
-    # Phase 2 – Aggregate KPI values from the monthly schedule.
+    # – Aggregate KPI values from the monthly schedule.
     # ------------------------------------------------------------------
     kpis = _kpis_from_monthly_only(monthly)
 
     # ------------------------------------------------------------------
-    # Phase 3 – Optional enrichments sourced from inputs/events.
+    # – Optional enrichments sourced from inputs/events.
     # ------------------------------------------------------------------
     as_of = None
     if inputs is not None:

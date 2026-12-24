@@ -48,7 +48,7 @@ def build_rate_lookup(blocks: List[RateBlock]):
     rate blocks into a quick "what rate applies in month N?" lookup that drives
     daily interest.
 
-    Phase 10 / S2: retained unchanged as the legacy fallback. ``rate_lookup_for``
+    Retained unchanged as the legacy fallback. ``rate_lookup_for``
     is the going-forward entry point; it calls this only for files that carry no
     contracts (the still-legacy Property B/C samples).
     """
@@ -165,7 +165,7 @@ def month_tables(inputs: Inputs, actuals: pd.DataFrame) -> pd.DataFrame:
     mstarts = month_span(inputs.drawdown_date, end)
     g = actuals.groupby("ym", dropna=False)
 
-    # Expand standing extras into {month_num: amount}. Phase 10 / S2: the agreed
+    # Expand standing extras into {month_num: amount}. The agreed
     # recurring overpayment now rides on each contract's standing_overpayment (a
     # date window). Its start_date/end_date are converted to model months and
     # expanded monthly, matching the legacy overpay_rules expansion exactly (an
@@ -224,7 +224,7 @@ def month_tables(inputs: Inputs, actuals: pd.DataFrame) -> pd.DataFrame:
         # Default payment date only if no actual payment that month
         def_pay = None
         if ms >= date(inputs.first_payment_date.year, inputs.first_payment_date.month, 1):
-            # Phase 10 / S4: clamp to the repayment day, then apply the lender
+            # Clamp to the repayment day, then apply the lender
             # profile's payment-date convention (modified_following) so
             # projected debits land on Irish working days. day_clamp (or no
             # profile) preserves the prior behaviour.

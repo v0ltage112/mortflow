@@ -1,5 +1,6 @@
 # src/engine/helpers.py
-"""Generic date and numeric helpers for the mortgage engine.
+"""
+Generic date and numeric helpers for the mortgage engine.
 
 Finance-readable summary
 ------------------------
@@ -19,23 +20,6 @@ Pure, mortgage-unaware functions: date normalisation, month arithmetic, an
 Excel-style PMT, the day-count divisor, the growth-input normaliser, and a
 filesystem slug. No project state lives here, which keeps the module a safe
 dependency-free leaf.
-
-Phase 5 / S1 note: this file was lifted verbatim out of the original
-``src/engine.py`` "Helpers" section. Behaviour is unchanged; only the module
-header, per-function finance notes, and the stderr status line were added.
-
-Phase 5 / S6 note: ``growth_to_decimal`` was added here as the single home for
-the whole-percent-vs-decimal rule that previously existed as three copies
-(``_growth_to_decimal`` in valuation.py, ``_to_dec`` inside
-``schema.load_inputs``, and an inline coercion in __main__.py). Behaviour is
-identical; the duplicates now call this one function.
-
-Phase 8 / S2 note: ``slugify`` was added here as the single home for the
-property-name-to-slug rule. The output folder name and the per-property
-workbook name (``<slug>_model.xlsx``) are now both derived from this one
-function, so the file and its folder can never disagree. The logic is identical
-to the slug that ``tools/portfolio.py`` used before, which is repointed to this
-one in the same session.
 """
 
 from __future__ import annotations

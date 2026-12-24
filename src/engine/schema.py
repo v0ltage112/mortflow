@@ -77,7 +77,7 @@ __all__ = [
 ]
 
 
-# Phase 6 / S4: recognised payment-holiday modes. Parsed and validated but not
+# Recognised payment-holiday modes. Parsed and validated but not
 # yet applied to the schedule (parse-and-defer), so a typo is caught early while
 # behaviour stays locked.
 _VALID_PAYMENT_HOLIDAY_MODES = {"interest_only", "full_deferral"}
@@ -211,9 +211,9 @@ def _resolve_output(raw: dict) -> OutputConfig:
     Finance note: reads the output switches an analyst can set (write the
     workbook, write the CSVs, include the daily-events detail, pick a currency
     and locale, and choose the CSV sub-folder name). Every default reproduces the
-    pre-S4 behaviour for the switches, so a file with no ``output`` block, or one
-    that omits a key, writes exactly what the engine wrote before these knobs
-    were honoured (the CSVs now sit under the default ``csv/`` sub-folder).
+    original behaviour for the switches, so a file with no ``output`` block, or
+    one that omits a key, writes exactly what the engine wrote before these knobs
+    were honoured (the CSVs sit under the default ``csv/`` sub-folder).
     """
     out_raw = (raw.get("output") or {})
 
@@ -228,7 +228,7 @@ def _resolve_output(raw: dict) -> OutputConfig:
     currency = str(out_raw.get("currency") or "EUR").strip().upper()
     locale = str(out_raw.get("locale") or "en_IE").strip()
 
-    # Phase 8 / S3: the CSV sub-folder name. A missing key defaults to \"csv\"; an
+    # The CSV sub-folder name. A missing key defaults to \"csv\"; an
     # explicit empty string (or null) restores the flat layout with the CSVs
     # beside the workbook. Trimming any surrounding slashes keeps it a single
     # safe folder name regardless of how it is typed.
@@ -250,7 +250,7 @@ def _resolve_payment_holidays(bank_cfg: dict) -> List[PaymentHoliday]:
 
     Finance note: reads each declared payment-holiday window and checks it is
     well formed (a real date range and a recognised mode) so a typo is caught
-    early. Phase 6 stops here on purpose: the windows are not yet fed into the
+    early. The loader stops here on purpose: the windows are not yet fed into the
     schedule, because doing so would move Gandon's locked early-month figures.
     Activation is a separate, validated change with a golden re-baseline.
     """
@@ -415,10 +415,10 @@ def _resolve_payment_events(entries) -> List[PaymentEvent]:
 def _payment_holiday_from_event(event: PaymentEvent) -> Optional[PaymentHoliday]:
     """Map a contract ``payment_event`` of type ``payment_holiday`` to a legacy PaymentHoliday.
 
-    Finance note: Phase 10 moved the payment break off the legacy
-    ``bank.payment_holidays`` block and onto the contract as a ``payment_event``
-    (docs/contract_data_model.md Section A4). The engine still exposes the
-    parsed-and-deferred break through ``Inputs.payment_holidays`` so the S4
+    Finance note: the payment break lives on the contract as a ``payment_event``
+    (docs/contract_data_model.md Section A4) rather than in the legacy
+    ``bank.payment_holidays`` block. The engine still exposes the
+    parsed-and-deferred break through ``Inputs.payment_holidays`` so the
     validation, and any future activation, read one list regardless of which
     schema a file uses. The event's ``treatment`` carries the legacy ``mode``
     when it names a recognised one ('interest_only' | 'full_deferral'); any
@@ -643,7 +643,7 @@ def _build_inputs(raw: dict, path: Path, lenders_dir: Optional[Path] = None) -> 
     # The loan block is optional when the mortgage module is off. An
     # owned-outright property may omit it entirely; loan-derived fields then
     # fall back to neutral defaults so Inputs still constructs (the valuation-
-    # only path in S3 does not read them). A mortgage-on property with a loan
+    # only path does not read them). A mortgage-on property with a loan
     # block present is unchanged.
     loan = (raw.get("loan") or {})
     if meta.mortgage_enabled and not loan:
@@ -659,7 +659,7 @@ def _build_inputs(raw: dict, path: Path, lenders_dir: Optional[Path] = None) -> 
     mod = raw.get("modelling", {})
     end_date = mod.get("end_date", None)
 
-    # Phase 2 - read bank.merge_standing_extra_into_payment
+    # Read bank.merge_standing_extra_into_payment
     bank_cfg = (raw.get("bank") or {})
     merge_mode_raw = str(bank_cfg.get("merge_standing_extra_into_payment", "auto")).strip().lower()
     if merge_mode_raw in {"1", "true", "yes"}:
@@ -669,12 +669,11 @@ def _build_inputs(raw: dict, path: Path, lenders_dir: Optional[Path] = None) -> 
     else:
         merge_mode = "auto"
 
-    # Phase 6 / S4: output artefact switches + currency/locale. Defaults
-    # reproduce the pre-S4 behaviour, so an unchanged config writes unchanged
-    # files.
+    # Output artefact switches + currency/locale. Defaults reproduce the
+    # original behaviour, so an unchanged config writes unchanged files.
     output_cfg = _resolve_output(raw)
 
-    # Phase 6 / S4: payment-holiday windows are parsed and validated but not yet
+    # Payment-holiday windows are parsed and validated but not yet
     # applied to the schedule (parse-and-defer). Reading them here keeps the one
     # validation point with the rest of the loader; activation moves the golden
     # master and is a separate, validated change.
@@ -708,11 +707,11 @@ def _build_inputs(raw: dict, path: Path, lenders_dir: Optional[Path] = None) -> 
         post_ord = "debit_then_post"
 
     # Loan-derived dates are read only when present; a no-mortgage file leaves
-    # them as None and the valuation-only path (S3) does not consult them.
+    # them as None and the valuation-only path does not consult them.
     drawdown = ensure_date(loan["drawdown_date"]) if loan.get("drawdown_date") else None
     first_pay = ensure_date(loan["first_payment_date"]) if loan.get("first_payment_date") else None
 
-    # Phase 7 / S1: resolve the agreed contractual ladder (dates normalised to
+    # Resolve the agreed contractual ladder (dates normalised to
     # model months using the drawdown date) and the dedicated payment-level
     # Difference tolerance. Both are additive: an absent block leaves the ladder
     # empty and the tolerance at its default, so this session changes no figure.
@@ -724,14 +723,14 @@ def _build_inputs(raw: dict, path: Path, lenders_dir: Optional[Path] = None) -> 
         # A malformed value degrades to the safe default rather than crashing the run.
         payment_unattributed_ok_abs = 0.01
 
-    # Phase 10 / S1: parse of the new date-based contract schema and the lender
+    # Parse of the new date-based contract schema and the lender
     # profile. A legacy file (no `contracts:` key, no `lender`) leaves contracts
     # empty, loan_v2 None, and profile None.
     lender = (loan.get("lender") if loan else None)
     contracts = _resolve_contracts(loan)
     loan_v2 = _resolve_loan_v2(loan, contracts, meta)
 
-    # Phase 10 / S5: the payment break moved from the legacy bank.payment_holidays
+    # The payment break moved from the legacy bank.payment_holidays
     # block onto the contract as a payment_event (docs/contract_data_model.md
     # Section A4). Derive the legacy PaymentHoliday view from the contracts and
     # union it with any bank block, de-duped on the (start, end) window, so
@@ -762,8 +761,8 @@ def _build_inputs(raw: dict, path: Path, lenders_dir: Optional[Path] = None) -> 
             # REVIEW-004: a lender key with no discoverable profile is not fatal
             # (the parse must not break a run), but it silently disables the
             # overpayment cap, the breakage reference, and the Modified
-            # Following payment-date convention. Since Phase 12 the cap is an
-            # emitted figure, so warn loudly rather than degrade in silence.
+            # Following payment-date convention. The cap is an emitted figure,
+            # so warn loudly rather than degrade in silence.
             print(
                 f"[engine.schema] warning: lender profile {lender!r} not found "
                 f"under {profile_dir}; the overpayment cap, breakage reference, "
@@ -772,7 +771,7 @@ def _build_inputs(raw: dict, path: Path, lenders_dir: Optional[Path] = None) -> 
             )
             profile = None
 
-    # Phase 10 / S2: when the new-schema contracts array is present (loan_v2
+    # When the new-schema contracts array is present (loan_v2
     # resolved), the loan-level scalar facts are sourced from the new keys and
     # the known first payment is the first contract's agreed instalment. Legacy
     # files (no contracts) keep sourcing the old keys unchanged, so those runs

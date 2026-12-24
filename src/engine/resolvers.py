@@ -36,7 +36,7 @@ __all__ = [
 
 
 # =====================================================================
-# Phase 10 / S3: profile-derived overpayment cap and breakage reference
+# Profile-derived overpayment cap and breakage reference
 # =====================================================================
 # The scalar overpayment_cap_pct is retired (see the module note). These
 # resolvers read the going-forward cap allowance and breakage-charge reference
