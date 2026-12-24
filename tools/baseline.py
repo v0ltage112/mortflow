@@ -36,6 +36,15 @@ pre-migration strict baseline (which stripped that same extra via
 kept so a strict baseline of a still-legacy property (B/C) is unchanged. Note
 the golden master builds the baseline non-strict, so this change moves no locked
 fixture.
+
+Lender-profile note: the effective inputs are written under the output folder
+for audit and then reloaded from there. The loader is pointed at the original
+data tree's lenders folder explicitly, so a baseline run honours the same
+lender profile as a normal run: the overpayment-cap allowance is populated and
+projected payment dates use the Modified Following convention. Before this the
+baseline looked for a lenders folder beside the output folder, found none, and
+silently fell back to day clamping with no cap. The affected golden fixtures
+were re-baselined in the same change (see tools/rebaseline_golden.py).
 """
 from __future__ import annotations
 from pathlib import Path
@@ -177,8 +186,13 @@ def _run_single(inputs_path: Path, actuals_path: Path, out_dir: Path, *, strict_
     out_dir.mkdir(parents=True, exist_ok=True)
     _write_yaml(eff_path, effective)
 
-    # Run with the effective config (not the raw)
-    inputs = load_inputs(eff_path)
+    # Run with the effective config (not the raw). The effective config is
+    # written under the output folder for audit, so the loader cannot find the
+    # lenders folder from there; point it at the original data tree instead, or
+    # the baseline silently loses the overpayment cap and the payment-date
+    # convention that the normal run honours.
+    lenders_dir = Path(inputs_path).resolve().parent.parent / "lenders"
+    inputs = load_inputs(eff_path, lenders_dir=lenders_dir)
     actuals = load_actuals(actuals_path)
     monthly, reconcile, events = run_engine(inputs, actuals)
 
