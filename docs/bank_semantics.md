@@ -4,7 +4,7 @@ This document defines the "reference behaviour" for the mortgage engine. The eng
 
 ## 1. Interest Accrual
 
-*   **Basis**: `ACT/365` (compatible with `ACT/360`, `30/360` via configuration).
+*   **Basis**: `ACT/365`. The divisor comes from `modelling.day_count` in the inputs: `ACT/365` divides by 365; `ACT/360` and `30/360` divide by 360. (That is a plain /360 divisor, not a full 30/360 day-count implementation.)
 *   **Timing**: Interest accrues on the *opening balance* of the day.
 *   **Formula**: `Daily Interest = Opening Balance * (Annual Rate / Divisor)`
 *   **Precision**: Calculated as a full float standard (double precision). **Never** rounded during the daily summation, only at the moment of "posting" (capitalisation) to the principal.
