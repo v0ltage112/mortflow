@@ -50,10 +50,10 @@ if str(_REPO_ROOT) not in sys.path:
 from src.engine import load_inputs, load_actuals, run_engine, compute_portal_style_metrics  # type: ignore  # noqa: E402
 # Path helper shared with the engine and the tools (relative-path anchoring).
 from src.paths import resolve_relative  # type: ignore  # noqa: E402
-# The canonical slugify and "no mortgage" kind set live in the engine, so the
-# test harness, the tools and the engine cannot drift apart.
+# The canonical slugify and "no mortgage" test live in the engine, so the test
+# harness, the tools and the engine cannot drift apart.
 from src.engine.helpers import slugify as _slugify  # type: ignore  # noqa: E402
-from src.engine.schema import VALUATION_ONLY_KINDS as _VALUATION_ONLY_KINDS  # type: ignore  # noqa: E402
+from src.engine.kinds import is_valuation_only_entry as _is_valuation_only_entry  # type: ignore  # noqa: E402
 
 
 # --------------------------- CLI options --------------------------------------
@@ -84,14 +84,10 @@ def _is_valuation_only(p: dict) -> bool:
     mortgage, reconcile, and tax tests, none of which have anything to assert
     without a bank feed, so these properties are excluded from the parametrised
     cases. Property C's behaviour is covered separately by
-    ``tests/test_property_c_valuation.py`` and the golden master.
+    ``tests/test_property_c_valuation.py`` and the golden master. Delegates to
+    the canonical ``kinds.is_valuation_only_entry``.
     """
-    # A missing actuals feed is what routes a property to the engine's
-    # valuation-only path, so it is the primary signal here too.
-    if not p.get("actuals"):
-        return True
-    # An explicit owned-outright kind is also accepted for clarity.
-    return str(p.get("property_kind", "")).strip().lower() in _VALUATION_ONLY_KINDS
+    return _is_valuation_only_entry(p)
 
 
 @dataclass(frozen=True)
