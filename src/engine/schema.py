@@ -61,6 +61,7 @@ from .resolvers import (
     resolve_breakage_reference,
     resolve_overpayment_cap_allowance,
 )
+from .schema_keys import scan_input_keys
 
 __all__ = [
     # kind taxonomy (re-exported from kinds)
@@ -313,8 +314,27 @@ _StrictLoader.add_constructor(
 
 
 def _load_yaml_strict(path: Path) -> dict:
-    """Read a YAML file with duplicate-key detection enabled."""
-    return yaml.load(Path(path).read_text(encoding="utf-8"), Loader=_StrictLoader)
+    """Read a YAML file strictly: duplicate keys and unknown keys both fail fast.
+
+    Legacy/retired keys stay loadable but print a deprecation warning naming the
+    replacement, so a half-migrated file is never silently wrong. The key scan
+    shares its registry with tools/doctor (schema_keys), so the preflight
+    checker and the loader agree on what is valid.
+    """
+    raw = yaml.load(Path(path).read_text(encoding="utf-8"), Loader=_StrictLoader)
+    unknown, legacy, _inert = scan_input_keys(raw)
+    if unknown:
+        details = "; ".join(f"{key}: {reason}" for key, reason in unknown)
+        raise ValueError(
+            f"{path}: {details}. Fix the key name or remove it; see docs/inputs.md "
+            "and run python -m tools.doctor"
+        )
+    for key, reason in legacy:
+        print(
+            f"[engine.schema] warning: {Path(path).name}: {key} is deprecated: {reason}",
+            file=sys.stderr,
+        )
+    return raw
 
 
 def _resolve_contractual_ladder(raw: dict, drawdown_date: Optional[date]) -> List[ContractualStep]:

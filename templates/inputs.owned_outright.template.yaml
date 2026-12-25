@@ -22,7 +22,6 @@ output:
   write_excel: true
   write_csv: true
   currency: __CURRENCY__
-  locale: en_IE
 
 modelling:
   end_date: __END_DATE__

@@ -9,7 +9,7 @@ tenancies:
     end: 2024-12-03        # null if ongoing
     rent_amount: 2850.00
     rent_frequency: monthly
-    payment_day_of_month: 29   # "on or before" 29th each month
+    rent_due_day: 29   # "on or before" 29th each month
     pay_in_advance: true
     security_deposit: 2850.00
     admin_charges:
@@ -38,7 +38,7 @@ tenancies:
     end: null
     rent_amount: 2850.00
     rent_frequency: monthly
-    payment_day_of_month: 29
+    rent_due_day: 29
     pay_in_advance: true
     security_deposit: 2850.00
     admin_charges:

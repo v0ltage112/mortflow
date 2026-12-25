@@ -1,22 +1,22 @@
-"""Make sure optional metadata blocks in YAML inputs stay truly optional."""
+"""Meta block handling: optional, but unknown keys now fail fast (Phase 3)."""
 
 from pathlib import Path
 
+import pytest
 import yaml
 
 from src.engine import load_inputs
 
 
-def test_meta_block_is_ignored_by_engine(inputs_path, tmp_path):
-    """Persist a synthetic ``meta`` block and ensure loading still works.
+def test_unknown_meta_key_fails_fast(inputs_path, tmp_path):
+    """An unknown key inside ``meta`` is rejected with an actionable message.
 
     Why we care
     -----------
-    Modellers often include extra notes in the YAML under a ``meta`` key.  The
-    engine should ignore that block entirely.  This test injects such a block,
-    round-trips the file through :func:`load_inputs`, and asserts that no
-    validation error is raised.  If the loader ever tightens validation too
-    aggressively this check will fail and remind us to keep metadata flexible.
+    Phase 3 replaced the old silent-ignore policy: a typo (or a stray note) under
+    ``meta`` used to be dropped without a word, which could hide a misspelled
+    real field. The loader now fails the run and names the key, so the file is
+    fixed rather than silently wrong.
     """
 
     raw = yaml.safe_load(Path(inputs_path).read_text(encoding="utf-8"))
@@ -24,6 +24,19 @@ def test_meta_block_is_ignored_by_engine(inputs_path, tmp_path):
     tmp_inputs = tmp_path / "inputs.yaml"
     tmp_inputs.write_text(yaml.safe_dump(raw), encoding="utf-8")
 
-    # Should load without error; any exception indicates we started parsing the
-    # meta block for real, which is a backwards-incompatible change.
-    _ = load_inputs(tmp_inputs)
+    with pytest.raises(ValueError) as excinfo:
+        load_inputs(tmp_inputs)
+    assert "meta.note: unknown key" in str(excinfo.value)
+
+
+def test_meta_block_is_optional(inputs_path, tmp_path):
+    """A file with no ``meta`` block still loads (the block is optional)."""
+    raw = yaml.safe_load(Path(inputs_path).read_text(encoding="utf-8"))
+    raw.pop("meta", None)
+    tmp_inputs = tmp_path / "inputs.yaml"
+    tmp_inputs.write_text(yaml.safe_dump(raw), encoding="utf-8")
+
+    inputs = load_inputs(tmp_inputs)
+    assert inputs.meta is not None
+    assert inputs.contracts, "the mortgage loan still loads without a meta block"
+

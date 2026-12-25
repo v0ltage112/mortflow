@@ -31,7 +31,6 @@ loan:
   property_growth_pa: 0.025         # provisional LTV growth path (exact figure TBD)
   repayment_day: month_end          # BOI debits at month end; used only when no actual payment exists for a month
   first_payment_date: 2022-07-31    # first bank debit; anchors when the projected schedule begins
-  overpayment_cap_pct: 0.10         # retired scalar (unused for any output); the real cap lives in the lender profile
 
   # Rate path as date-based contracts. A refix advances no new money, so it is a
   # new contract on the same loan. Each contract runs to the day before the next
@@ -71,10 +70,7 @@ lump_sums: []
 
 # --- Optional, bank-specific behaviour ---
 bank:
-  day_count: ACT/365                        # Engine uses /365 today
-  rounding_decimals: 2                      # Post interest rounded to 2 decimals
   merge_standing_extra_into_payment: true   # fold the overpayment into the debit during the window
-  interest_posting_rule: actual_or_eom      # Use actual date when provided, else EOM
 
 # --- Reconciliation tolerance / bank snapshots ---
 # The committed sample ships a representative bank feed (see actuals.sample.csv)
@@ -92,7 +88,6 @@ output:
   write_csv: true
   include_daily_events: true
   currency: EUR
-  locale: en_IE
 
 # --- Modelling horizon ---
 modelling:
@@ -102,4 +97,3 @@ modelling:
 # --- Irish tax: OFF for an owner-occupied home ---
 tax:
   enabled: false
-  jurisdiction: IE

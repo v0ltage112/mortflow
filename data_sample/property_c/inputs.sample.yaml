@@ -43,7 +43,6 @@ output:
   write_excel: true
   write_csv: true
   currency: PKR                 # non-euro: exercises the currency-aware money mask
-  locale: en_PK
   csv_subdir: csv
 
 # --- Modelling horizon: how far the value series runs ---

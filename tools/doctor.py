@@ -26,7 +26,7 @@ import csv
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Dict, List, Optional, Sequence, Tuple
+from typing import Dict, List, Optional, Sequence
 
 # Make the repo root importable when run as `python tools/doctor.py`.
 _REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -37,6 +37,7 @@ import yaml  # noqa: E402
 
 from src.engine.kinds import _KIND_ALIASES, VALUATION_ONLY_KINDS  # noqa: E402
 from src.engine.schema import load_inputs_with_raw  # noqa: E402
+from src.engine.schema_keys import scan_input_keys  # noqa: E402
 from src.paths import (  # noqa: E402
     resolve_data_dir_with_source,
     resolve_out_dir_with_source,
@@ -54,96 +55,7 @@ _PORTFOLIO_ENTRY_KEYS = {
     "tax_enabled", "sequence",
 }
 
-# Top-level blocks of inputs.yaml, including the legacy schema blocks so they
-# are flagged by name rather than reported as unknown.
-_KNOWN_ROOT_KEYS = {
-    "meta", "loan", "valuation", "strategy_at_refix", "lump_sums", "bank",
-    "reconcile", "output", "modelling", "tax", "attribution",
-    "rate_blocks", "overpay_rules", "contractual_ladder",
-}
-
 _MORTGAGE_KINDS = {"investment", "primary"}
-
-# Keys the loader understands inside each block (legacy spellings included, so
-# the retired-key check, not the unknown-key check, reports them).
-_KNOWN_KEYS: Dict[str, set] = {
-    "meta": {
-        "property_id", "name", "kind", "mode", "mortgage", "tax", "valuation",
-        "mortgage_enabled", "tax_enabled", "valuation_enabled",
-    },
-    "loan": {
-        "property_id", "lender", "drawdown_amount", "drawdown_date",
-        "total_term_months", "property_value", "property_growth_pa",
-        "repayment_day", "first_payment_date", "maturity_date", "contracts",
-        "valuation_blocks", "property_price", "principal_at_drawdown",
-        "known_first_payment", "repayment_day_default", "contractual_ladder",
-        "overpayment_cap_pct",
-    },
-    "contract": {
-        "id", "start_date", "end_date", "rate", "rate_type", "instalment",
-        "standing_overpayment", "payment_events", "follow_on",
-        "overpayment_cap_override", "breakage_override",
-    },
-    "standing_overpayment": {"amount", "start_date", "end_date", "note"},
-    "payment_event": {"type", "start_date", "end_date", "treatment", "amount", "note"},
-    "valuation_blocks": {"start", "value", "growth_pa"},
-    "valuation": {
-        "base_date", "base_value", "value", "start", "growth_pa", "as_of_date",
-        "cost_basis_value", "cost_basis_note", "blocks", "valuation_blocks",
-    },
-    "bank": {
-        "day_count", "rounding_decimals", "merge_standing_extra_into_payment",
-        "interest_posting_rule", "posting_order", "payment_holidays",
-    },
-    "payment_holidays": {"start", "end", "mode", "capitalise"},
-    "reconcile": {"ok_abs_eur", "snapshots"},
-    "snapshots": {"date", "balance"},
-    "output": {
-        "write_excel", "write_csv", "include_daily_events", "currency",
-        "locale", "csv_subdir",
-    },
-    "modelling": {"end_date", "day_count"},
-    "tax": {
-        "enabled", "jurisdiction", "tenancy_file", "use_posting_date_for_year",
-        "deductible_percentage_by_year", "deductible_windows", "audit",
-    },
-    "attribution": {"payment_unattributed_ok_abs_eur"},
-}
-
-# Keys that still load but belong to the retired legacy schema. Using one is a
-# warning, not an error, so a half-migrated file stays explainable.
-_LEGACY_KEYS: Dict[Tuple[str, str], str] = {
-    ("", "rate_blocks"): "legacy month-number rate model; use loan.contracts",
-    ("", "overpay_rules"): "legacy overlay; use contracts[].standing_overpayment",
-    ("", "contractual_ladder"): "legacy; use contracts[].instalment",
-    ("meta", "mode"): "legacy spelling of meta.kind",
-    ("loan", "property_price"): "legacy spelling of loan.property_value",
-    ("loan", "principal_at_drawdown"): "legacy spelling of loan.drawdown_amount",
-    ("loan", "known_first_payment"): "legacy; use contracts[0].instalment",
-    ("loan", "repayment_day_default"): "legacy spelling of loan.repayment_day",
-    ("loan", "contractual_ladder"): "legacy; use contracts[].instalment",
-    ("loan", "overpayment_cap_pct"): "retired scalar; the cap comes from the lender profile",
-}
-
-# Keys the loader parses (or ignores) but no output consumes yet. Reported as
-# notes so a reader does not wonder why a setting changed nothing.
-_INERT_KEYS: Dict[Tuple[str, str], str] = {
-    ("bank", "day_count"): "not read; the engine uses modelling.day_count",
-    ("bank", "rounding_decimals"): "not read",
-    ("bank", "interest_posting_rule"): "not read",
-    ("bank", "payment_holidays"): "parsed but not yet applied to the schedule",
-    ("output", "locale"): "recorded but not used for formatting",
-    ("tax", "jurisdiction"): "not read",
-    ("tax", "use_posting_date_for_year"): "not read (interest always uses the posting date)",
-    ("tax", "deductible_windows"): "not read",
-}
-
-# Contract-level keys parsed but not yet applied by the engine.
-_INERT_CONTRACT_KEYS = {
-    "follow_on": "parsed but not yet applied",
-    "overpayment_cap_override": "parsed but not yet applied",
-    "breakage_override": "parsed but not yet applied",
-}
 
 
 # ------------------------------ result shape ----------------------------------
@@ -182,62 +94,13 @@ def _unknown_keys(found: Dict, allowed: set) -> List[str]:
 
 def _check_inputs_keys(raw: dict, result: PropertyResult) -> None:
     """Flag legacy, inert and unknown keys across the inputs mapping."""
-    for key in raw.keys():
-        key_s = str(key)
-        pair = ("", key_s)
-        if pair in _LEGACY_KEYS:
-            result.warnings.append(f"{key_s}: {_LEGACY_KEYS[pair]}")
-        elif key_s not in _KNOWN_ROOT_KEYS:
-            result.warnings.append(f"{key_s}: unknown top-level block (ignored by the loader)")
-
-    def _scan(mapping, scope: str, allowed_name: str, label: str) -> None:
-        if not isinstance(mapping, dict):
-            return
-        for key in mapping.keys():
-            key_s = str(key)
-            pair = (scope, key_s)
-            if pair in _LEGACY_KEYS:
-                result.warnings.append(f"{label}.{key_s}: {_LEGACY_KEYS[pair]}")
-            elif pair in _INERT_KEYS:
-                result.notes.append(f"{label}.{key_s}: {_INERT_KEYS[pair]}")
-            elif key_s not in _KNOWN_KEYS[allowed_name]:
-                result.warnings.append(
-                    f"{label}.{key_s}: unknown key (ignored by the loader)"
-                )
-
-    for block in ("meta", "loan", "valuation", "bank", "reconcile", "output",
-                  "modelling", "tax", "attribution"):
-        _scan(raw.get(block), block, block, block)
-
-    loan = raw.get("loan") if isinstance(raw.get("loan"), dict) else {}
-    for i, contract in enumerate(loan.get("contracts") or []):
-        if not isinstance(contract, dict):
-            continue
-        label = f"loan.contracts[{i}]"
-        _scan(contract, "contract", "contract", label)
-        for key, reason in _INERT_CONTRACT_KEYS.items():
-            if key in contract:
-                result.notes.append(f"{label}.{key}: {reason}")
-        _scan(contract.get("standing_overpayment"), "standing_overpayment",
-              "standing_overpayment", f"{label}.standing_overpayment")
-        for j, event in enumerate(contract.get("payment_events") or []):
-            _scan(event, "payment_event", "payment_event", f"{label}.payment_events[{j}]")
-    for i, vblock in enumerate(loan.get("valuation_blocks") or []):
-        _scan(vblock, "valuation_blocks", "valuation_blocks",
-              f"loan.valuation_blocks[{i}]")
-
-    valuation = raw.get("valuation") if isinstance(raw.get("valuation"), dict) else {}
-    for i, vblock in enumerate(valuation.get("blocks") or []):
-        _scan(vblock, "valuation_blocks", "valuation_blocks", f"valuation.blocks[{i}]")
-
-    bank = raw.get("bank") if isinstance(raw.get("bank"), dict) else {}
-    for i, holiday in enumerate(bank.get("payment_holidays") or []):
-        _scan(holiday, "payment_holidays", "payment_holidays",
-              f"bank.payment_holidays[{i}]")
-
-    reconcile = raw.get("reconcile") if isinstance(raw.get("reconcile"), dict) else {}
-    for i, snap in enumerate(reconcile.get("snapshots") or []):
-        _scan(snap, "snapshots", "snapshots", f"reconcile.snapshots[{i}]")
+    unknown, legacy, inert = scan_input_keys(raw)
+    for key, reason in unknown:
+        result.warnings.append(f"{key}: {reason}")
+    for key, reason in legacy:
+        result.warnings.append(f"{key}: {reason}")
+    for key, reason in inert:
+        result.notes.append(f"{key}: {reason}")
 
 
 def _check_actuals(actuals_path: Path, result: PropertyResult) -> None:
@@ -374,6 +237,15 @@ def check_property(portfolio_path: Path, entry: Dict) -> PropertyResult:
         result.errors.append(f"inputs file not found: {inputs_path}")
         return result
 
+    # Scan the raw mapping first so unknown/legacy/inert keys are reported even
+    # when the strict loader then refuses the file (unknown keys now fail fast).
+    try:
+        soft_raw = yaml.safe_load(inputs_path.read_text(encoding="utf-8"))
+    except (yaml.YAMLError, OSError):
+        soft_raw = None
+    if isinstance(soft_raw, dict):
+        _check_inputs_keys(soft_raw, result)
+
     try:
         inputs, raw = load_inputs_with_raw(inputs_path)
     except Exception as exc:  # parse/validation error: report it, stop for this property
@@ -447,7 +319,6 @@ def check_property(portfolio_path: Path, entry: Dict) -> PropertyResult:
 
     tax_enabled = bool(meta.tax_enabled) if meta is not None else raw_tax_enabled
     _check_tenancy(inputs_path, raw, tax_enabled, result)
-    _check_inputs_keys(raw, result)
     return result
 
 

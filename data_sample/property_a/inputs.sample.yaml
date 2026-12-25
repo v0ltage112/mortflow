@@ -26,7 +26,6 @@ loan:
   property_growth_pa: 0.03          # Simple growth path for LTV (optional)
   repayment_day: 5                  # Projected payment day; used only when no bank payment exists for a month
   first_payment_date: 2024-08-14    # First bank debit; anchors when the projected schedule begins
-  overpayment_cap_pct: 0.10         # Retired scalar (unused for any output); moves into the lender profile in S3
 
   # If property revaluation blocks are needed, uncomment and edit below
   #valuation_blocks:
@@ -73,10 +72,7 @@ strategy_at_refix: RecalculatePayment
 
 # --- Optional, bank-specific behaviour ---
 bank:
-  day_count: ACT/365                # Engine uses /365 today; can extend to ACT/360, ACT/365F
-  rounding_decimals: 2              # Post interest rounded to 2 decimals
   merge_standing_extra_into_payment: true   # auto|true|false (must stay 'true' to match the golden)
-  interest_posting_rule: actual_or_eom      # Use actual date when provided, else EOM
 
 # --- BOI screenshot for reconciliation ---
 reconcile:
@@ -92,7 +88,6 @@ output:
   write_csv: true
   include_daily_events: true
   currency: EUR
-  locale: en_IE
 
 # --- Modelling horizon ---
 modelling:
@@ -102,11 +97,8 @@ modelling:
 # --- Irish tax settings (Form 11; reporting-only) ---
 tax:
   enabled: true
-  jurisdiction: IE
   tenancy_file: tenancy.local.yaml
-  use_posting_date_for_year: true    # Allocate interest to the year of posting (default)
   deductible_percentage_by_year:
     default: 1.00                     # 1.00 = 100% deductible
-  deductible_windows: []              # e.g. [ { start: 2025-01-01, end: 2025-12-31 } ]
   audit:
     write_monthly: true               # write a month-level audit sheet/CSV

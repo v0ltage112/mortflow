@@ -12,7 +12,6 @@ loan:
   property_growth_pa: 0.03
   repayment_day: 5
   first_payment_date: 2024-08-14
-  overpayment_cap_pct: 0.1
   contracts:
   - id: A1
     start_date: 2024-03-26
@@ -46,10 +45,7 @@ loan:
     instalment: null
 strategy_at_refix: RecalculatePayment
 bank:
-  day_count: ACT/365
-  rounding_decimals: 2
   merge_standing_extra_into_payment: true
-  interest_posting_rule: actual_or_eom
 reconcile:
   ok_abs_eur: 300.0
   snapshots:
@@ -64,17 +60,13 @@ output:
   write_csv: true
   include_daily_events: true
   currency: EUR
-  locale: en_IE
 modelling:
   end_date: 2059-04-05
   day_count: ACT/365
 tax:
   enabled: true
-  jurisdiction: IE
   tenancy_file: tenancy.local.yaml
-  use_posting_date_for_year: true
   deductible_percentage_by_year:
     default: 1.0
-  deductible_windows: []
   audit:
     write_monthly: true

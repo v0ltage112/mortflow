@@ -234,8 +234,9 @@ for audit), `admin_charges` (a free-form block recorded for audit). A top-level
 `policy.gaps_count_as_available` (default `true`) treats gaps between tenancies
 as available-to-let days.
 
-> The bundled sample writes `payment_day_of_month`; the loader reads
-> `rent_due_day`. `tools.doctor` warns about the unread spelling.
+> Use `rent_due_day` (day of month) for the payment day. The older sample
+> spelling `payment_day_of_month` is not read by the loader; `tools.doctor`
+> warns if it sees it.
 
 Where it lives: `tax.tenancy_file` (default `tenancy.local.yaml`) relative to
 the property's `inputs.yaml`. When that file is missing the engine falls back to
@@ -324,22 +325,18 @@ valuation on.
 | `valuation` | Owned-outright block, see 3.3 |
 | `loan.valuation_blocks` | Revaluation blocks `{start, value, growth_pa}` for a mortgage property |
 
-## 5. Keys that do nothing (yet) or are retired
+## 5. Keys that do nothing (yet), are retired, or are simply wrong
 
 `tools.doctor` lists these for your file so a setting that looks active is
-never a surprise.
+never a surprise. The bundled samples and templates carry none of these keys.
 
-**Parsed but not applied / not read (notes, harmless):**
+**Unknown blocks and keys fail fast.** The loader rejects a block or key it does
+not recognise and names it in the error (`<key>: unknown key ...`), so a typo
+can never be silently ignored. Check a file before a run with
+`python -m tools.doctor`.
 
-| Key | Status |
-| --- | --- |
-| `bank.day_count`, `bank.rounding_decimals`, `bank.interest_posting_rule` | Not read |
-| `bank.payment_holidays` | Parsed and validated, not yet applied to the schedule |
-| `output.locale` | Recorded, not used for formatting |
-| `tax.jurisdiction`, `tax.use_posting_date_for_year`, `tax.deductible_windows` | Not read |
-| `contracts[].follow_on`, `contracts[].overpayment_cap_override`, `contracts[].breakage_override` | Parsed, not yet applied |
-
-**Retired / legacy (warnings - migrate when convenient):**
+**Retired legacy keys still load, with a warning.** A half-migrated file keeps
+working, but the loader prints a deprecation warning naming the replacement:
 
 | Key | Replace with |
 | --- | --- |
@@ -353,7 +350,15 @@ never a surprise.
 | `loan.known_first_payment` | `loan.contracts[0].instalment` |
 | `loan.repayment_day_default` | `loan.repayment_day` |
 
-Unknown blocks and keys are ignored by the loader; `tools.doctor` names them.
+**Parsed but not applied / not read (notes, harmless):**
+
+| Key | Status |
+| --- | --- |
+| `bank.day_count`, `bank.rounding_decimals`, `bank.interest_posting_rule` | Not read |
+| `bank.payment_holidays` | Parsed and validated, not yet applied to the schedule |
+| `output.locale` | Recorded, not used for formatting |
+| `tax.jurisdiction`, `tax.use_posting_date_for_year`, `tax.deductible_windows` | Not read |
+| `contracts[].follow_on`, `contracts[].overpayment_cap_override`, `contracts[].breakage_override` | Parsed, not yet applied |
 
 ## 6. Command cheat-sheet
 
@@ -389,6 +394,7 @@ available.
 | `valuation-only run needs a modelling horizon` | Add `modelling.end_date` |
 | `lender profile '...' not found under ...` | Add `<data>/lenders/<lender>.local.yaml` or fix `loan.lender` |
 | `--actuals is required for a mortgage-enabled property` | Pass `--actuals` or list `actuals:` in `portfolio.yaml` |
+| `<key>: unknown key ... Fix the key name or remove it` | Correct or remove the key (section 5); run `python -m tools.doctor` to list it |
 | `actuals.csv is missing column(s) ...` (doctor) | Export the bank feed with `date`, `type`, `amount` columns |
 | `tax is enabled but no tenancy file exists` (doctor) | Add `tenancy.local.yaml` beside `inputs.yaml` or set `tax.enabled: false` |
 

@@ -38,7 +38,6 @@ output:
   write_csv: true
   include_daily_events: true
   currency: __CURRENCY__
-  locale: en_IE
 
 modelling:
   end_date: __END_DATE__
@@ -46,4 +45,3 @@ modelling:
 
 tax:
   enabled: false
-  jurisdiction: IE

@@ -12,7 +12,6 @@ loan:
   property_growth_pa: 0.025
   repayment_day: month_end
   first_payment_date: 2022-07-31
-  overpayment_cap_pct: 0.1
   contracts:
   - id: B2
     start_date: 2022-06-23
@@ -40,10 +39,7 @@ loan:
 strategy_at_refix: RecalculatePayment
 lump_sums: []
 bank:
-  day_count: ACT/365
-  rounding_decimals: 2
   merge_standing_extra_into_payment: true
-  interest_posting_rule: actual_or_eom
 reconcile:
   ok_abs_eur: 300.0
   snapshots:
@@ -54,10 +50,8 @@ output:
   write_csv: true
   include_daily_events: true
   currency: EUR
-  locale: en_IE
 modelling:
   end_date: 2057-06-30
   day_count: ACT/365
 tax:
   enabled: false
-  jurisdiction: IE

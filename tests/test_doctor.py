@@ -50,11 +50,9 @@ def test_sample_data_passes_with_warnings(monkeypatch, capsys, data_dir, out_dir
     assert rc == 0
     assert "Property A" in text and "Property C" in text
     assert "0 error(s)" in text
-    # The report points at the tenancy fallback, the unread tenancy key and the
-    # retired scalar the sample still carries.
+    # The report points at the tenancy fallback the sample relies on.
     assert "tenancy.sample.yaml" in text
-    assert "payment_day_of_month" in text
-    assert "overpayment_cap_pct" in text
+    assert "falling back to tenancy.sample.yaml" in text
 
 
 def test_missing_actuals_is_an_error(monkeypatch, capsys, data_dir, out_dir):
@@ -74,19 +72,21 @@ def test_missing_lender_profile_is_an_error(monkeypatch, capsys, data_dir, out_d
 
 
 def test_unknown_and_retired_keys_are_reported(monkeypatch, capsys, data_dir, out_dir):
-    """Unknown blocks/keys and retired keys are named as warnings."""
+    """Unknown keys fail the load; the doctor names them and retired keys."""
     inputs = data_dir / "property_a" / "inputs.sample.yaml"
 
     def mutate(raw):
         raw["mystery_block"] = {"x": 1}
         raw["loan"]["something_new"] = 1
+        raw["loan"]["overpayment_cap_pct"] = 0.10
 
     _edit_yaml(inputs, mutate)
     rc, text = _run(monkeypatch, capsys, data_dir, out_dir)
-    assert rc == 0
+    assert rc == 1
     assert "mystery_block: unknown top-level block" in text
     assert "loan.something_new: unknown key" in text
     assert "loan.overpayment_cap_pct: retired scalar" in text
+    assert "inputs file could not be loaded" in text
 
 
 def test_portfolio_inputs_disagreement_is_warned(monkeypatch, capsys, data_dir, out_dir):
