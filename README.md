@@ -40,6 +40,8 @@ mortflow/
 │       └── sample_lender.yaml
 ├── data/                       # Your real data (gitignored; the default data folder when it holds portfolio.yaml)
 ├── docs/                       # Technical docs (inputs.md, local_data.md, privacy.md, pipeline_runs.md, refactor_history.md and the model docs)
+├── mortflow/                   # Unified CLI: python -m mortflow <command>
+│   └── __main__.py             # setup | check | new-property | baseline | run | audit
 ├── src/
 │   ├── engine/                 # Core daily ACT/365 engine package
 │   │   ├── __init__.py         # Re-export facade: the public API (run_engine, loaders, dataclasses)
@@ -71,14 +73,17 @@ mortflow/
 │   ├── baseline.py             # Baseline builder (portfolio or single)
 │   ├── bench_engine.py         # Dev-only timing probe for load + simulation
 │   ├── doctor.py               # Preflight: checks a data folder's inputs and wiring
+│   ├── new_property.py         # Scaffolds a property folder + portfolio entry from a template
 │   ├── pipeline.py             # Ordered pipeline (baseline then portfolio) + run record
 │   ├── portfolio.py            # Portfolio runner + summary formatter
 │   ├── rebaseline_golden.py    # Re-captures the locked golden fixtures (dry run by default)
 │   ├── setup_local.py          # Writes paths.local.yaml to point at your own data
 │   └── verify_calendar.py      # Holiday cross-check against the holidays library (dev)
+├── templates/                  # Starter inputs / tenancy / actuals files for new-property
 ├── tests/                      # Pytest coverage for engine, tax, metrics, paths
 ├── paths.sample.yaml           # Tracked template: copy to paths.local.yaml
 ├── paths.local.yaml            # Your machine's data/out paths (gitignored)
+├── bootstrap.bat               # Shared venv / Python check / pip bootstrap for the .bat scripts
 ├── requirements.txt            # Minimal runtime dependencies
 ├── run.bat                     # Windows helper: venv + pipeline (real data)
 ├── run_sample.bat              # Windows helper: runs against data_sample/ (no setup needed)
@@ -174,6 +179,21 @@ Straight after cloning, run `run_sample.bat` (Windows) to execute a full run aga
 
 `run.bat` provides a one-click path on Windows for real-data runs: it creates the virtual environment (if needed), installs dependencies, builds the baselines for the portfolio, and runs the regular portfolio batch through `tools.pipeline`, which also records the run under `out/runs/`. It reads the configured data and output folders, so it writes wherever `MORTGAGE_DATA_DIR` / `MORTGAGE_OUT_DIR` (or `paths.local.yaml`) point. When nothing is configured it stops with a message rather than quietly running the bundled sample data.
 
+### One command: `python -m mortflow`
+
+All the tools are also reachable through one entry point, run from the repo root:
+
+```bash
+python -m mortflow setup --data "D:/path/to/data" --out "D:/path/to/out"
+python -m mortflow check                  # what is missing or ignored in the inputs
+python -m mortflow new-property --name "Flat 2" --kind investment
+python -m mortflow baseline --strict-baseline
+python -m mortflow run                    # baseline + portfolio + run record
+python -m mortflow audit                  # public-repo privacy check
+```
+
+`python -m mortflow --help` lists the commands; add `--help` after a command for its options. Every command defaults its data and output folders from the configured locations, so `--portfolio` and `--out` are optional. The underlying `python -m tools.<name>` commands keep working unchanged.
+
 ---
 
 ## 🏃 Running the engine
@@ -249,7 +269,7 @@ Portfolio entries run in `portfolio.yaml` file order by default; an optional `se
 python -m tools.doctor
 ```
 
-`doctor` prints the resolved data/out folders, every enabled property's effective settings, and any missing files, unknown keys, retired keys or inert keys. It writes nothing and exits non-zero when something must be fixed. See `data_sample/` for a working example of each file type.
+`doctor` prints the resolved data/out folders, every enabled property's effective settings, and any missing files, unknown keys, retired keys or inert keys. It writes nothing and exits non-zero when something must be fixed. The same check is available as `python -m mortflow check`. Add a property with `python -m mortflow new-property --name "Flat 2" --kind investment`; it writes the starter files from `templates/` and appends the `portfolio.yaml` entry. See `data_sample/` for a working example of each file type.
 
 ---
 
@@ -260,7 +280,7 @@ The pytest suite covers reconciliation tolerances, interest accrual, valuation b
 ```bash
 python -m pytest
 ```
-Expected: **308 passed, 0 skipped, 0 failed**.
+Expected: **324 passed, 0 skipped, 0 failed**.
 
 The parametrised behaviour tests always run against the bundled `data_sample/` folder, whatever a local `paths.local.yaml` points to; set `MORTGAGE_TEST_DATA_DIR` to run them against another data folder on purpose. The golden master (`tests/fixtures/golden/`) and the characterisation tests stay pinned to the sample either way. After an intentional change that moves locked outputs, re-capture the fixtures with `python -m tools.rebaseline_golden` (dry run) and `--apply`.
 
@@ -312,7 +332,7 @@ The occupancy ratio comes from the tenancy dates (days let, plus gaps between te
 | v2.2.0 | 2026-07-17 | Overpayment cap (compute and flag). The BOI voluntary-overpayment allowance is now computed in real euros per property (max(10% of the monthly instalment, EUR 65 floor), resolved from the effective-dated lender profile) and emitted as the additive `overpayment_cap_allowance_eur` monthly column. Three further additive columns report the per-payment headroom, an ok / approaching / breached flag (amber trip point at 90% of the allowance, a single named constant), and a context-only lifetime cumulative. The allowance, headroom, and flag are surfaced on the per-property Summary sheet and the portfolio rollup. Engine maths byte-identical to v2.1.0: only additive columns and presentation rows changed; golden masters re-baselined once for the new column set. Tests: 171 passed, 4 skipped. Rollback v2.1.0. |
 
 
-**Since v2.2.0 (on `main`, unreleased):** `python -m tools.setup_local` plus `docs/local_data.md` and the gitignored `data/` default; baseline runs now apply the lender profile (five baseline fixtures re-baselined, `tools/rebaseline_golden.py` added); test discovery pinned to `data_sample/`; ruff config and a GitHub Actions workflow; refreshed stale doc status; engine modules reorganised (schema, monthly assembly and CLI split behind unchanged import paths, phase history moved to `docs/refactor_history.md`) with no change to any figure, column, file name or fixture and `run_engine` roughly nine times faster on the sample, plus a dev-only timing probe `tools/bench_engine.py`; the public-repo privacy scrub and audit (`docs/privacy.md`, `python -m tools.audit_public`); and the inputs reference plus preflight checker (`docs/inputs.md`, `python -m tools.doctor`). Rollback reference remains `v2.2.0`.
+**Since v2.2.0 (on `main`, unreleased):** `python -m tools.setup_local` plus `docs/local_data.md` and the gitignored `data/` default; baseline runs now apply the lender profile (five baseline fixtures re-baselined, `tools/rebaseline_golden.py` added); test discovery pinned to `data_sample/`; ruff config and a GitHub Actions workflow; refreshed stale doc status; engine modules reorganised (schema, monthly assembly and CLI split behind unchanged import paths, phase history moved to `docs/refactor_history.md`) with no change to any figure, column, file name or fixture and `run_engine` roughly nine times faster on the sample, plus a dev-only timing probe `tools/bench_engine.py`; the public-repo privacy scrub and audit (`docs/privacy.md`, `python -m tools.audit_public`); and the inputs reference plus preflight checker (`docs/inputs.md`, `python -m tools.doctor`); and the unified `python -m mortflow` command with `new-property` scaffolding + `templates/`, config-driven defaults for every tool, and a shared `bootstrap.bat`. Rollback reference remains `v2.2.0`.
 
 ---
 

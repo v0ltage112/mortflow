@@ -45,7 +45,7 @@ from src.engine.kinds import is_valuation_only_entry
 from src.metrics import compute_baseline_kpis
 # Path resolver: output root and per-property paths come from the config
 # layer instead of being assumed relative to the current working directory.
-from src.paths import resolve_out_dir, resolve_relative
+from src.paths import resolve_data_dir, resolve_out_dir, resolve_relative
 
 
 # ---------------- utilities ----------------
@@ -193,10 +193,14 @@ def _load_portfolio(path: Path) -> list[dict]:
 
 # ---------------- CLI entry ----------------
 
-def main():
+def main(argv=None):
     ap = argparse.ArgumentParser(description="S0 Baseline builder(s)")
-    g = ap.add_mutually_exclusive_group(required=True)
-    g.add_argument("--portfolio", type=Path, help="Path to portfolio.yaml (build for each enabled property)")
+    g = ap.add_mutually_exclusive_group(required=False)
+    g.add_argument(
+        "--portfolio",
+        type=Path,
+        help="Path to portfolio.yaml (default: portfolio.yaml in the configured data folder)",
+    )
     g.add_argument("--inputs", type=Path, help="Single property: inputs.yaml")
     ap.add_argument("--actuals", type=Path, help="Single property: actuals.csv (required with --inputs)")
     # --out is optional now.  When omitted, the output root is resolved through
@@ -204,7 +208,15 @@ def main():
     ap.add_argument("--out", type=Path, default=None, help="Root output folder (overrides config)")
     ap.add_argument("--strict-baseline", action="store_true",
                     help="Sanitise overlays (overpay/lumps/merge) for contract-only baseline")
-    args = ap.parse_args()
+    args = ap.parse_args(argv)
+
+    # With neither --portfolio nor --inputs, default to the configured data
+    # folder's portfolio.yaml (same default as tools.pipeline and the unified
+    # `python -m mortflow baseline`), so the common case needs no path argument.
+    if args.portfolio is None and args.inputs is None:
+        args.portfolio = resolve_data_dir() / "portfolio.yaml"
+        if not args.portfolio.is_file():
+            ap.error(f"portfolio file not found: {args.portfolio}")
 
     # Resolve the output root through the config layer.  Passing the raw CLI value
     # (or None) keeps an explicit --out as the highest-priority source.

@@ -59,10 +59,10 @@ Each entry in `properties`:
 | `name` | yes | Display name and output slug (`Property A` -> `property-a`) |
 | `inputs` | yes | Path to the property's `inputs.yaml`, relative to `portfolio.yaml` |
 | `actuals` | mortgage only | Path to `actuals.csv`. **Omit for an owned-outright property** |
-| `property_kind` | no | `investment`, `primary`, `owned_outright` (keep it equal to `inputs.yaml` `meta.kind`) |
+| `property_kind` | no | `investment`, `primary`, `owned_outright`. Optional: when omitted it is taken from the `inputs.yaml` `meta.kind` |
 | `enabled` | no | `true` to include in a run (default `false`) |
 | `out_dir` | no | Output sub-folder name (default: the slug of `name`) |
-| `tax_enabled` | no | Keep equal to `inputs.yaml` `meta.tax` / `tax.enabled` |
+| `tax_enabled` | no | Optional: when omitted it is taken from `inputs.yaml` `meta.tax` / `tax.enabled` |
 | `sequence` | no | Whole number; lower runs first (default: file order) |
 
 Minimal example:
@@ -89,8 +89,23 @@ properties:
     tax_enabled: false
 ```
 
-> Kind and tax are currently declared in **both** `portfolio.yaml` and
-> `inputs.yaml`. Keep them agreeing; `tools.doctor` warns if they disagree.
+> Kind and tax may be declared in **both** `portfolio.yaml` and `inputs.yaml`.
+> `inputs.yaml` is the source of truth: when the portfolio entry leaves
+> `property_kind` or `tax_enabled` out, the tools take them from the inputs
+> `meta` block. If both are given and disagree, `tools.doctor` warns.
+
+### 3.1a Adding a property (one command)
+
+```bash
+python -m mortflow new-property --name "Flat 2" --kind investment
+```
+
+This creates `<data folder>/flat-2/` from the matching template in `templates/`
+(an `inputs.yaml` with TODO placeholders, an empty `actuals.csv`, and a private
+`tenancy.local.yaml` for a let), seeds `lenders/sample_lender.yaml` when no
+lender profile exists yet, and appends the entry to `portfolio.yaml`. It refuses
+to write into the bundled `data_sample/` folder; pass `--data <dir>` to target a
+folder without changing your saved configuration, or `--force` to overwrite.
 
 ### 3.2 Mortgage property (`investment` or `primary`) - `inputs.yaml`
 
@@ -342,15 +357,20 @@ Unknown blocks and keys are ignored by the loader; `tools.doctor` names them.
 
 ## 6. Command cheat-sheet
 
+The short route is the unified command (`python -m mortflow <command>`); the
+underlying `python -m tools.<name>` commands behave the same and remain
+available.
+
 | Goal | Command |
 | --- | --- |
-| Point at your data (once) | `python -m tools.setup_local --data <dir> --out <dir>` |
-| See where mortflow will read/write | `python -m tools.setup_local --check` |
-| Check the inputs before a run | `python -m tools.doctor` (or `--portfolio <path>`) |
-| Run everything (baseline + portfolio + run record) | `python -m tools.pipeline` |
-| Run one property | `python -m tools.pipeline --stage portfolio --only "Property A"` |
-| Rollup only | `python -m tools.portfolio --portfolio <data>/portfolio.yaml` |
-| Contract-only baseline | `python -m tools.baseline --portfolio <data>/portfolio.yaml --strict-baseline` |
+| Point at your data (once) | `python -m mortflow setup --data <dir> --out <dir>` |
+| See where mortflow will read/write | `python -m mortflow setup --check` |
+| Check the inputs before a run | `python -m mortflow check` (or `python -m tools.doctor --portfolio <path>`) |
+| Add a property | `python -m mortflow new-property --name "Flat 2" --kind investment` |
+| Run everything (baseline + portfolio + run record) | `python -m mortflow run` |
+| Run one property | `python -m mortflow run --stage portfolio --only "Property A"` |
+| Rollup only | `python -m tools.portfolio` (defaults to the configured portfolio) |
+| Contract-only baseline | `python -m mortflow baseline --strict-baseline` |
 | Single property, low level | `python -m src.engine --inputs <inputs.yaml> --actuals <actuals.csv> --out <dir>` |
 | Bundled sample | `run_sample.bat` (Windows) or `python -m tools.pipeline` with no config |
 

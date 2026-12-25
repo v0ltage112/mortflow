@@ -396,7 +396,7 @@ def check_property(portfolio_path: Path, entry: Dict) -> PropertyResult:
             f"inputs meta.kind '{meta.kind}'"
         )
     portfolio_tax = bool(entry.get("tax_enabled", False))
-    if meta is not None and portfolio_tax != meta.tax_enabled:
+    if meta is not None and "tax_enabled" in entry and portfolio_tax != meta.tax_enabled:
         result.warnings.append(
             f"portfolio tax_enabled={portfolio_tax} does not match "
             f"inputs meta.tax_enabled={meta.tax_enabled}"

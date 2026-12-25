@@ -52,7 +52,7 @@ addopts = "-q"
 # coverage itself through the tests/coverage/sitecustomize.py hook and writes
 # its own parallel data file; `python -m coverage combine` merges them before
 # the report. See the README Tests section for the exact commands.
-source = ["src", "tools"]
+source = ["src", "tools", "mortflow"]
 branch = true
 parallel = true
 

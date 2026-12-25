@@ -1,0 +1,54 @@
+# templates/inputs.investment.template.yaml
+# Starter inputs for a let (investment) property, written by
+#   python -m mortflow new-property --kind investment
+# Replace every TODO placeholder with your own figures, then run
+#   python -m tools.doctor
+# See docs/inputs.md for what every field means.
+
+meta:
+  property_id: __PROPERTY_ID__
+  name: "__NAME__"
+  kind: investment
+
+loan:
+  property_id: __PROPERTY_ID__
+  lender: __LENDER__
+  drawdown_amount: 300000          # TODO: the amount advanced
+  drawdown_date: __DRAWDOWN_DATE__
+  total_term_months: __TERM_MONTHS__
+  property_value: 350000           # TODO: valuation at drawdown
+  property_growth_pa: 0.03         # optional growth assumption
+  repayment_day: 1                 # day of month, or month_end
+  first_payment_date: __FIRST_PAYMENT_DATE__
+  contracts:
+    - id: C1
+      start_date: __DRAWDOWN_DATE__
+      end_date: null               # open-ended; add more contracts for a refix
+      rate: 0.035                  # TODO: annual rate as a decimal
+      rate_type: fixed
+      instalment: 1346.00          # TODO: agreed monthly repayment
+
+strategy_at_refix: RecalculatePayment
+
+reconcile:
+  ok_abs_eur: 300.00               # TODO: your model-vs-bank tolerance
+
+output:
+  write_excel: true
+  write_csv: true
+  include_daily_events: true
+  currency: __CURRENCY__
+  locale: en_IE
+
+modelling:
+  end_date: __END_DATE__
+  day_count: ACT/365
+
+tax:
+  enabled: true
+  jurisdiction: IE
+  tenancy_file: tenancy.local.yaml
+  deductible_percentage_by_year:
+    default: 1.00
+  audit:
+    write_monthly: true

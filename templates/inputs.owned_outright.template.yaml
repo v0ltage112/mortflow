@@ -1,0 +1,29 @@
+# templates/inputs.owned_outright.template.yaml
+# Starter inputs for an owned-outright property (no mortgage; valuation only),
+# written by:
+#   python -m mortflow new-property --kind owned_outright
+# Replace every TODO placeholder with your own figures, then run
+#   python -m tools.doctor
+# See docs/inputs.md for what every field means.
+
+meta:
+  property_id: __PROPERTY_ID__
+  name: "__NAME__"
+  kind: owned_outright
+
+valuation:
+  base_date: __BASE_DATE__
+  base_value: 100000               # TODO: value on base_date, in your currency
+  growth_pa: 0.03                  # 0.03 and 3 both mean 3%; use your own
+  as_of_date: __AS_OF_DATE__
+  # cost_basis_value: 100000       # optional reference-only acquisition cost
+
+output:
+  write_excel: true
+  write_csv: true
+  currency: __CURRENCY__
+  locale: en_IE
+
+modelling:
+  end_date: __END_DATE__
+  day_count: ACT/365

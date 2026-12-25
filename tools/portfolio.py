@@ -44,7 +44,7 @@ from src.engine.kinds import is_valuation_only_entry
 from src.engine.report import format_columns
 # Output root and per-property paths come from the config layer instead of
 # being assumed relative to the current working directory.
-from src.paths import resolve_out_dir, resolve_relative
+from src.paths import resolve_data_dir, resolve_out_dir, resolve_relative
 
 # Default CSV sub-folder for the top-level portfolio rollup.
 DEFAULT_CSV_SUBDIR = "csv"
@@ -598,20 +598,35 @@ def _valuation_summary_row(
 
 # ---- Main --------------------------------------------------------------------
 
-def main():
+def main(argv=None):
     """Run every enabled property and write the rolled-up portfolio summary.
 
     Reads portfolio.yaml, runs each switched-on property through the engine,
     and gathers one headline row per property. Every property in the run is
     discovered from portfolio.yaml; nothing here names a specific property.
+    ``argv`` defaults to the process arguments; passing a list lets the unified
+    ``python -m mortflow run`` entry point and tests drive the CLI directly.
     """
     ap = argparse.ArgumentParser(description="Portfolio runner (delegates to engine CLI per property)")
-    ap.add_argument("--portfolio", type=Path, required=True, help="Path to data/portfolio.yaml")
+    ap.add_argument(
+        "--portfolio",
+        type=Path,
+        default=None,
+        help="Path to portfolio.yaml (default: portfolio.yaml in the configured data folder)",
+    )
     ap.add_argument("--out", type=Path, default=None, help="Root output folder (overrides config)")
     ap.add_argument("--only", type=str, default=None, help="Run only this property name (exact match)")
-    args = ap.parse_args()
+    args = ap.parse_args(argv)
 
-    port = load_portfolio(args.portfolio)
+    portfolio_path = (
+        Path(args.portfolio)
+        if args.portfolio is not None
+        else resolve_data_dir() / "portfolio.yaml"
+    )
+    if not portfolio_path.is_file():
+        ap.error(f"portfolio file not found: {portfolio_path}")
+
+    port = load_portfolio(portfolio_path)
     # Optional explicit run order (`sequence:` per entry); file order otherwise.
     props = order_portfolio_entries(port["properties"])
     if args.only:
@@ -628,11 +643,18 @@ def main():
         name = str(p["name"])
         kind = str(p.get("property_kind", ""))
         tax_enabled = bool(p.get("tax_enabled", False))
-        inputs_path = resolve_relative(args.portfolio, p["inputs"])
+        inputs_path = resolve_relative(portfolio_path, p["inputs"])
         slug = p.get("out_dir") or slugify(name)
         out_dir = out_root / slug
 
         prop_inputs, raw_cfg = load_inputs_with_raw(inputs_path)
+        # One source of truth: when the portfolio entry omits kind or tax, take
+        # them from the inputs meta block instead of defaulting to blank/false.
+        if prop_inputs.meta is not None:
+            if not kind:
+                kind = prop_inputs.meta.kind
+            if "tax_enabled" not in p:
+                tax_enabled = bool(prop_inputs.meta.tax_enabled)
         csv_subdir = prop_inputs.output.csv_subdir
         csv_dir = (out_dir / csv_subdir) if csv_subdir else out_dir
         currency = prop_inputs.output.currency
@@ -645,7 +667,7 @@ def main():
             rows.append(_valuation_summary_row(csv_dir, name, kind, tax_enabled, currency, val_as_of))
             continue
 
-        actuals_path = resolve_relative(args.portfolio, p["actuals"])
+        actuals_path = resolve_relative(portfolio_path, p["actuals"])
 
         run_engine_cli(inputs_path, actuals_path, out_dir)
 

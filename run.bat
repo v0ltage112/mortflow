@@ -3,28 +3,8 @@ setlocal
 REM Run from the repo root so "src.paths" imports and repo-relative defaults work.
 cd /d "%~dp0"
 
-REM Create the virtual environment on first run.
-if not exist ".venv\Scripts\python.exe" (
-  python -m venv .venv
-)
-call ".venv\Scripts\activate.bat"
-
-REM Python 3.11 or newer is required: the pinned dependencies (pandas 3, numpy 2)
-REM have no wheels for 3.10, so pip would fail with a confusing message. Check
-REM the venv interpreter so a stale 3.10 .venv is caught as well.
-python -c "import sys; raise SystemExit(0 if sys.version_info >= (3, 11) else 1)" >nul 2>&1
-if errorlevel 1 (
-  echo.
-  echo *** ERROR: Python 3.11 or newer is required. This interpreter is:
-  python --version
-  echo Delete the .venv folder, install Python 3.11 or newer, then run this again.
-  echo.
-  pause
-  exit /b 1
-)
-
-REM Install dependencies before resolving config (the resolver imports src.paths).
-pip install -r requirements.txt || goto :err
+REM Shared bootstrap: venv, Python >= 3.11 check, pip install (see bootstrap.bat).
+call "%~dp0bootstrap.bat" || goto :err
 
 REM Clear stale environment overrides so Explorer-launched runs use the
 REM machine-local paths.yaml config rather than an old OneDrive path.
@@ -59,10 +39,9 @@ if not exist "%DATA_DIR%\portfolio.yaml" (
   exit /b 1
 )
 
-REM --- Run the pipeline: baselines first, then the portfolio run ---
-REM     tools.pipeline runs the same two tools in order and records the run
-REM     under OUT_DIR\runs (run id, manifest, index). Outputs are unchanged.
-python -m tools.pipeline --portfolio "%DATA_DIR%\portfolio.yaml" --out "%OUT_DIR%" || goto :err
+REM --- Run the pipeline through the unified command: baselines first, then the
+REM     portfolio run; tools.pipeline records the run under OUT_DIR\runs ---
+python -m mortflow run --portfolio "%DATA_DIR%\portfolio.yaml" --out "%OUT_DIR%" || goto :err
 
 echo.
 echo All runs complete. See "%OUT_DIR%"

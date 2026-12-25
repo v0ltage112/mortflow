@@ -1,0 +1,19 @@
+# templates/tenancy.template.yaml
+# Starter tenancy file, written as tenancy.local.yaml (git-ignored) by
+#   python -m mortflow new-property --kind investment
+# Replace every TODO placeholder, then run python -m tools.doctor.
+# NEVER commit the real file: it is private data.
+
+tenancies:
+  - id: T1
+    start: __TENANCY_START__
+    end: null                      # null if ongoing
+    rent_amount: 2000.00           # TODO: monthly rent
+    rent_frequency: monthly
+    pay_in_advance: true
+    rent_due_day: __RENT_DUE_DAY__ # day of month the rent is due
+    security_deposit: 2000.00      # TODO: deposit held
+    rtb:
+      registered: true
+      registration_number: "TODO"  # TODO: RTB registration number
+      registration_date: __TENANCY_START__
