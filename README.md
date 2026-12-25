@@ -80,6 +80,7 @@ mortflow/
 │   ├── pipeline.py             # Ordered pipeline (baseline then portfolio) + run record
 │   ├── portfolio.py            # Portfolio runner + summary formatter
 │   ├── rebaseline_golden.py    # Re-captures the locked golden fixtures (dry run by default)
+│   ├── result_brief.py         # Plain-English recap of a finished run (CLI + run.bat)
 │   ├── setup_local.py          # Writes paths.local.yaml to point at your own data
 │   ├── summary_page.py         # Plain-English one-page HTML results summary
 │   ├── verify_calendar.py      # Holiday cross-check against the holidays library (dev)

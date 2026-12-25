@@ -209,6 +209,31 @@ tax:
   overlap). No end date is allowed only on the **last** contract.
 - `instalment` on the first contract is the agreed payment. A later contract
   with `instalment: null` recomputes a PMT at the refix over the remaining term.
+- **Keep boundaries on month ends.** The engine picks one contract per calendar
+  month (the contract whose start month <= model month <= end month), so end a
+  contract on the **last day of a month** and start the next on the **1st of the
+  following month**. This matters most when the instalment changes, for example
+  a fixed-rate renewal whose first revised repayment falls due at the end of the
+  following month: with a mid-month boundary the new instalment (and any
+  `standing_overpayment` ending that month) would take effect in the boundary
+  month. Keep the real letter date in a comment.
+
+  ```yaml
+  contracts:
+    - id: loan-a1
+      start_date: 2020-03-15
+      end_date: 2025-06-30        # month-aligned end of the old rate/instalment
+      rate: 0.0200
+      rate_type: fixed
+      instalment: 1200.00
+    - id: loan-a2
+      start_date: 2025-07-01      # first month of the revised instalment
+      end_date: 2029-06-30        # fixed to 23/06/2029 per the bank letter (month-aligned)
+      rate: 0.0300
+      rate_type: fixed
+      instalment: 1500.00         # revised repayment, first due 31/07/2025
+  ```
+
 - Optional per contract: `standing_overpayment` (`amount`, `start_date`,
   `end_date`, `note`) for a recurring extra, and `payment_events`
   (`type: payment_holiday`, `start_date`, `end_date`, `treatment:
@@ -244,6 +269,11 @@ modelling:
   end_date: 2045-01-01
 ```
 
+Without `valuation.as_of_date`, the summary snapshot falls at
+`modelling.end_date` (the value at the end of the horizon, for example 2056)
+instead of today. Set `as_of_date` to the date you want "What it is worth" to
+show, and move it forward when you next review the valuation.
+
 ### 3.4 Bank feed - `actuals.csv`
 
 | Column | Required | Notes |
@@ -256,6 +286,14 @@ modelling:
 One row per transaction, chronological, UTF-8 CSV with a header row.
 Export from online banking as CSV and reduce it to these columns; an Excel
 export is not read directly.
+
+While you are waiting for an up-to-date statement, you can add the bank debits
+you know as `Payment` rows only (leave `run_balance` empty): the payment dates
+and amounts feed the schedule, and the summary's as-of date moves to the latest
+payment. Rows without a bank balance show `CHECK` in `reconcile.csv` (reason
+`>threshold`) purely because there is no balance to compare — the payment
+amounts still match the model. Add the `Interest` rows and `run_balance` when
+the statement arrives to make the balance check bank-confirmed.
 
 ### 3.5 Tenancy - `tenancy.local.yaml` (tax on only)
 
@@ -406,7 +444,8 @@ available.
 | Check the inputs before a run | `python -m mortflow check` (or `python -m tools.doctor --portfolio <path>`) |
 | Add a property | `python -m mortflow new-property --name "Flat 2" --kind investment` |
 | Create the Excel input workbook | `python -m mortflow workbook template` (then fill the yellow cells) |
-| Run everything (baseline + portfolio + run record) | `python -m mortflow run` |
+| Run everything (baseline + portfolio + run record) | `python -m mortflow run` (prints a per-property recap) |
+| Windows one-click update | double-click `run.bat` (`run.bat menu` for the numbered menu; `run.bat check`, `run.bat open`, `run.bat setup`, `run.bat app` for one step) |
 | Open the plain-English results page | `python -m mortflow open` |
 | Run one property | `python -m mortflow run --stage portfolio --only "Property A"` |
 | Rollup only | `python -m tools.portfolio` (defaults to the configured portfolio) |

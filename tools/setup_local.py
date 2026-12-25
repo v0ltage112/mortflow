@@ -195,7 +195,7 @@ def configure(data_dir: Path, out_dir: Path) -> int:
         print("  portfolio.yaml: present, but could not be read as a properties list")
     else:
         print(f"  portfolio.yaml: {enabled} enabled {_plural(enabled, 'property', 'properties')}")
-    print("Next: run.bat (baseline + portfolio), or the tools directly:")
+    print("Next: double-click run.bat (or run.bat menu), or use the tools directly:")
     print(f'  python -m tools.portfolio --portfolio "{portfolio}"')
     return 0
 
