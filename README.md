@@ -157,6 +157,22 @@ The repository never needs to hold your real data. The link between the two is c
 
 ---
 
+## 🧺 What data you bring (and where it goes)
+
+Every model input is **YAML or CSV** (Excel files are outputs only). Your own data lives in one folder outside the repo (or the git-ignored `data/`), laid out like `data_sample/`:
+
+| You bring | File in your data folder | Needed for | Notes |
+| --- | --- | --- | --- |
+| The list of properties to run | `portfolio.yaml` | always | `name` + `inputs` path (+ `actuals` for a mortgage property) |
+| Loan, rate contracts, valuation and settings per property | `<property>/inputs.yaml` | always | 12 facts for a mortgage property, 4 for an owned-outright one - the checklist is in `docs/inputs.md` |
+| Bank transactions | `<property>/actuals.csv` | mortgage properties | export from online banking as CSV, reduced to columns `date,type,amount` (payments negative; optional `run_balance`) |
+| Tenancy details | `<property>/tenancy.local.yaml` | tax on (let properties) | private, git-ignored |
+| Lender rulebook | `lenders/<lender>.local.yaml` | optional | falls back to `sample_lender.yaml` |
+
+Two ways to start: copy `data_sample/` to your own data folder and replace the values (drop the `.sample` suffix), or run `python -m mortflow new-property --name "Flat 2" --kind investment` to scaffold a property from `templates/` (the placeholders are marked `TODO`). Then run `python -m mortflow check` - it lists anything missing, still marked `TODO`, unknown or retired - before `python -m mortflow run`. Full reference: `docs/inputs.md`.
+
+---
+
 ## 🚀 Getting started
 
 ```bash
@@ -280,7 +296,7 @@ The pytest suite covers reconciliation tolerances, interest accrual, valuation b
 ```bash
 python -m pytest
 ```
-Expected: **330 passed, 0 skipped, 0 failed**.
+Expected: **331 passed, 0 skipped, 0 failed**.
 
 The parametrised behaviour tests always run against the bundled `data_sample/` folder, whatever a local `paths.local.yaml` points to; set `MORTGAGE_TEST_DATA_DIR` to run them against another data folder on purpose. The golden master (`tests/fixtures/golden/`) and the characterisation tests stay pinned to the sample either way. After an intentional change that moves locked outputs, re-capture the fixtures with `python -m tools.rebaseline_golden` (dry run) and `--apply`.
 
@@ -332,7 +348,7 @@ The occupancy ratio comes from the tenancy dates (days let, plus gaps between te
 | v2.2.0 | 2026-07-17 | Overpayment cap (compute and flag). The BOI voluntary-overpayment allowance is now computed in real euros per property (max(10% of the monthly instalment, EUR 65 floor), resolved from the effective-dated lender profile) and emitted as the additive `overpayment_cap_allowance_eur` monthly column. Three further additive columns report the per-payment headroom, an ok / approaching / breached flag (amber trip point at 90% of the allowance, a single named constant), and a context-only lifetime cumulative. The allowance, headroom, and flag are surfaced on the per-property Summary sheet and the portfolio rollup. Engine maths byte-identical to v2.1.0: only additive columns and presentation rows changed; golden masters re-baselined once for the new column set. Tests: 171 passed, 4 skipped. Rollback v2.1.0. |
 
 
-**Since v2.2.0 (on `main`, unreleased):** `python -m tools.setup_local` plus `docs/local_data.md` and the gitignored `data/` default; baseline runs now apply the lender profile (five baseline fixtures re-baselined, `tools/rebaseline_golden.py` added); test discovery pinned to `data_sample/`; ruff config and a GitHub Actions workflow; refreshed stale doc status; engine modules reorganised (schema, monthly assembly and CLI split behind unchanged import paths, phase history moved to `docs/refactor_history.md`) with no change to any figure, column, file name or fixture and `run_engine` roughly nine times faster on the sample, plus a dev-only timing probe `tools/bench_engine.py`; the public-repo privacy scrub and audit (`docs/privacy.md`, `python -m tools.audit_public`); and the inputs reference plus preflight checker (`docs/inputs.md`, `python -m tools.doctor`); and the unified `python -m mortflow` command with `new-property` scaffolding + `templates/`, config-driven defaults for every tool, and a shared `bootstrap.bat`; and the Phase 3 schema hardening: one shared key registry (`src/engine/schema_keys.py`) used by both the loader and doctor, fail-fast unknown keys, deprecation warnings on retired legacy keys, and the bundled samples/templates scrubbed of inert and retired keys (the 2 `baseline.effective.inputs.yaml` fixtures re-baselined, no numeric output changed). Rollback reference remains `v2.2.0`.
+**Since v2.2.0 (on `main`, unreleased):** `python -m tools.setup_local` plus `docs/local_data.md` and the gitignored `data/` default; baseline runs now apply the lender profile (five baseline fixtures re-baselined, `tools/rebaseline_golden.py` added); test discovery pinned to `data_sample/`; ruff config and a GitHub Actions workflow; refreshed stale doc status; engine modules reorganised (schema, monthly assembly and CLI split behind unchanged import paths, phase history moved to `docs/refactor_history.md`) with no change to any figure, column, file name or fixture and `run_engine` roughly nine times faster on the sample, plus a dev-only timing probe `tools/bench_engine.py`; the public-repo privacy scrub and audit (`docs/privacy.md`, `python -m tools.audit_public`); and the inputs reference plus preflight checker (`docs/inputs.md`, `python -m tools.doctor`); and the unified `python -m mortflow` command with `new-property` scaffolding + `templates/`, config-driven defaults for every tool, and a shared `bootstrap.bat`; and the Phase 3 schema hardening: one shared key registry (`src/engine/schema_keys.py`) used by both the loader and doctor, fail-fast unknown keys, deprecation warnings on retired legacy keys, and the bundled samples/templates scrubbed of inert and retired keys (the 2 `baseline.effective.inputs.yaml` fixtures re-baselined, no numeric output changed); plus a README "what data you bring" table and `doctor` warnings for unfilled TODO placeholders. Rollback reference remains `v2.2.0`.
 
 ---
 

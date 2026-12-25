@@ -103,6 +103,15 @@ def _check_inputs_keys(raw: dict, result: PropertyResult) -> None:
         result.notes.append(f"{key}: {reason}")
 
 
+def _count_todo_markers(path: Path) -> int:
+    """Return how many lines in a text file still carry a TODO marker."""
+    try:
+        text = path.read_text(encoding="utf-8-sig")
+    except (OSError, UnicodeDecodeError):
+        return 0
+    return sum(1 for line in text.splitlines() if "TODO" in line)
+
+
 def _check_actuals(actuals_path: Path, result: PropertyResult) -> None:
     """Validate the bank feed's columns and summarise its range."""
     if not actuals_path.exists():
@@ -169,6 +178,12 @@ def _check_tenancy(
         result.errors.append(f"tenancy file {chosen} could not be read: {exc}")
         return
     result.lines.append(f"tenancy: {chosen.name} ({len(tenancies)} entries)")
+    todo_markers = _count_todo_markers(chosen)
+    if todo_markers:
+        result.warnings.append(
+            f"{chosen.name} still has {todo_markers} TODO marker(s); "
+            "replace the placeholder values"
+        )
     if not tenancies:
         result.warnings.append("tax is enabled but the tenancy file declares no tenancies")
     entries = tenancy_raw.get("tenancies") or []
@@ -239,6 +254,12 @@ def check_property(portfolio_path: Path, entry: Dict) -> PropertyResult:
 
     # Scan the raw mapping first so unknown/legacy/inert keys are reported even
     # when the strict loader then refuses the file (unknown keys now fail fast).
+    todo_markers = _count_todo_markers(inputs_path)
+    if todo_markers:
+        result.warnings.append(
+            f"{inputs_path.name} still has {todo_markers} TODO marker(s); "
+            "replace the placeholder values"
+        )
     try:
         soft_raw = yaml.safe_load(inputs_path.read_text(encoding="utf-8"))
     except (yaml.YAMLError, OSError):

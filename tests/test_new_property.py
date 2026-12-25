@@ -147,4 +147,6 @@ def test_scaffolded_property_passes_doctor_once_actuals_filled(
     monkeypatch.setenv("MORTGAGE_DATA_DIR", str(data))
     monkeypatch.setenv("MORTGAGE_OUT_DIR", str(out))
     rc = doctor_main([])
-    assert rc == 0, capsys.readouterr().out
+    output = capsys.readouterr().out
+    assert rc == 0, output
+    assert "TODO marker(s)" in output

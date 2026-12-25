@@ -223,6 +223,8 @@ modelling:
 | `run_balance` | no | Bank running balance, used by the reconcile tolerances |
 
 One row per transaction, chronological, UTF-8 CSV with a header row.
+Export from online banking as CSV and reduce it to these columns; an Excel
+export is not read directly.
 
 ### 3.5 Tenancy - `tenancy.local.yaml` (tax on only)
 

@@ -89,6 +89,22 @@ def test_unknown_and_retired_keys_are_reported(monkeypatch, capsys, data_dir, ou
     assert "inputs file could not be loaded" in text
 
 
+def test_todo_markers_are_warned(monkeypatch, capsys, data_dir, out_dir):
+    """A template TODO marker is surfaced as a warning, not silently ignored."""
+    inputs = data_dir / "property_a" / "inputs.sample.yaml"
+    text = inputs.read_text(encoding="utf-8")
+    inputs.write_text(
+        text.replace(
+            "drawdown_amount: 495000",
+            "drawdown_amount: 495000  # TODO: placeholder",
+        ),
+        encoding="utf-8",
+    )
+    rc, out = _run(monkeypatch, capsys, data_dir, out_dir)
+    assert rc == 0
+    assert "TODO marker(s)" in out
+
+
 def test_portfolio_inputs_disagreement_is_warned(monkeypatch, capsys, data_dir, out_dir):
     """A portfolio entry that disagrees with its inputs file is flagged."""
     portfolio = data_dir / "portfolio.yaml"

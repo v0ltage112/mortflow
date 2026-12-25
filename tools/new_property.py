@@ -260,7 +260,7 @@ def scaffold(
     print(f"  1. Edit {inputs_file} and replace the TODO placeholder values.")
     if kind != "owned_outright":
         print(f"  2. Fill {prop_dir / 'actuals.csv'} with your bank transactions.")
-    print("  3. python -m tools.doctor   (checks the new property)")
+    print("  3. python -m mortflow check   (checks the new property)")
     print("  4. python -m mortflow run")
     return 0
 
