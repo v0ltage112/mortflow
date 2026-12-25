@@ -71,9 +71,12 @@ deleting the output folder is safe (the next run recreates it at the same path).
 
 ## Running
 
-On Windows, `run.bat` builds the baselines and then runs the portfolio against
-the configured data. It stops with a message instead of quietly running the
-bundled sample when nothing is configured. `run_sample.bat` runs the bundled
+On Windows, double-clicking `run.bat` checks your files, rebuilds the baselines
+and then the portfolio from the configured data, prints a one-line recap per
+property, opens the summary page and waits for a key press. It stops with a
+message instead of quietly running the bundled sample when nothing is
+configured. `run.bat menu` shows the old numbered menu, `run.bat
+check|open|setup|app` run one step, and `run_sample.bat` runs the bundled
 sample data.
 
 Or run the steps yourself:

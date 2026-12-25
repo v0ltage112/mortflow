@@ -53,6 +53,17 @@ def _print_help() -> None:
           "(for example: python -m mortflow run --help).")
 
 
+def _out_arg(args: Sequence[str]) -> Optional[str]:
+    """Return the --out value passed after the command, if any."""
+    tokens = list(args)
+    for index, token in enumerate(tokens):
+        if token == "--out" and index + 1 < len(tokens):
+            return tokens[index + 1]
+        if token.startswith("--out="):
+            return token.split("=", 1)[1]
+    return None
+
+
 def main(argv: Optional[Sequence[str]] = None) -> int:
     """Dispatch to the tool that implements ``argv[0]``."""
     args = list(sys.argv[1:] if argv is None else argv)
@@ -80,8 +91,15 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     code = int(result) if isinstance(result, int) else 0
     if command == "run" and code == 0:
         from src.paths import resolve_out_dir
+        from tools.result_brief import brief_lines
 
-        page = resolve_out_dir() / "start_here.html"
+        out_root = resolve_out_dir(_out_arg(args[1:]))
+        lines = brief_lines(out_root)
+        if lines:
+            print(f"[mortflow] {lines[0]}")
+            for line in lines[1:]:
+                print(line)
+        page = out_root / "start_here.html"
         if page.is_file():
             print(f"[mortflow] plain-English summary: {page}")
             print("[mortflow] open it with: python -m mortflow open")

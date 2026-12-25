@@ -585,7 +585,7 @@ input[type=text]:focus-visible { border-color: var(--accent); }
       return loadResults();
     }).catch(function () {
       setPill("bad", "Not connected");
-      $("topbar-sentence").textContent = "The mortflow app is not running. Start it again with run.bat option 5, or python -m mortflow app.";
+      $("topbar-sentence").textContent = "The mortflow app is not running. Start it again with run.bat app, or python -m mortflow app.";
     });
   }
 
@@ -892,7 +892,7 @@ input[type=text]:focus-visible { border-color: var(--accent); }
       state.pollTimer = null;
       stopClock();
       setBusy(false);
-      setRunState("Lost contact with the mortflow app. Start it again with run.bat option 5.", "bad");
+      setRunState("Lost contact with the mortflow app. Start it again with run.bat app.", "bad");
     });
   }
 
