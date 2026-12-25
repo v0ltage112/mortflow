@@ -107,6 +107,37 @@ lender profile exists yet, and appends the entry to `portfolio.yaml`. It refuses
 to write into the bundled `data_sample/` folder; pass `--data <dir>` to target a
 folder without changing your saved configuration, or `--force` to overwrite.
 
+### 3.1b The Excel workbook (easiest route)
+
+```bash
+python -m mortflow workbook template     # writes mortflow.xlsx in the data folder
+# fill in the yellow cells in Excel, then:
+python -m mortflow run                    # imports the workbook first, then runs
+```
+
+The workbook has these sheets (only yellow cells are for typing; hover a header
+for a one-line explanation):
+
+| Sheet | What goes there |
+| --- | --- |
+| Start here | Plain instructions (not read) |
+| Properties | One row per property: name, kind, enabled, tax, currency, loan facts, rate and instalment, model end date, reconciliation tolerance |
+| Contracts | Optional: one row per rate period when a property refixes. If a property has rows here they replace the single Rate on Properties |
+| Valuation | Owned-outright properties only: base date, base value, growth %, as-of date, cost basis |
+| Actuals | Bank rows: Property, Date, Type (Payment / Interest / Drawdown), Amount (payments negative), optional Run balance |
+| Tenancy | Rented (tax on) properties: dates, rent, due day, deposit, RTB details |
+| Lender | Optional: lender rulebook rows. Leave empty to reuse `sample_lender.yaml` |
+| Example | A filled-in reference set of rows (not read) |
+
+Rates and growth are typed as percentages (`3.65` means 3.65%). Dates accept
+`2026-03-31`, `31/03/2026` or real Excel dates. Importing the workbook rewrites
+`portfolio.yaml`, `<property>/inputs.yaml`, `actuals.csv`, `tenancy.local.yaml`
+and (when the Lender sheet has rows) `lenders/<key>.local.yaml`; edit the
+workbook rather than those generated files. Any error names the sheet row and
+property, for example `Properties row 2 (Test Flat): 'Drawdown date' is a
+required date`. `python -m mortflow workbook import` does the compile step on
+its own.
+
 ### 3.2 Mortgage property (`investment` or `primary`) - `inputs.yaml`
 
 The minimum facts (12):
@@ -374,7 +405,9 @@ available.
 | See where mortflow will read/write | `python -m mortflow setup --check` |
 | Check the inputs before a run | `python -m mortflow check` (or `python -m tools.doctor --portfolio <path>`) |
 | Add a property | `python -m mortflow new-property --name "Flat 2" --kind investment` |
+| Create the Excel input workbook | `python -m mortflow workbook template` (then fill the yellow cells) |
 | Run everything (baseline + portfolio + run record) | `python -m mortflow run` |
+| Open the plain-English results page | `python -m mortflow open` |
 | Run one property | `python -m mortflow run --stage portfolio --only "Property A"` |
 | Rollup only | `python -m tools.portfolio` (defaults to the configured portfolio) |
 | Contract-only baseline | `python -m mortflow baseline --strict-baseline` |

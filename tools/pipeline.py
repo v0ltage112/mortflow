@@ -272,8 +272,26 @@ def main(argv: Optional[List[str]] = None) -> int:
     ap.add_argument("--dry-run", action="store_true", help="Print the ordered plan and exit without running anything")
     args = ap.parse_args(argv)
 
+    data_dir = resolve_data_dir()
+    if args.portfolio is None:
+        workbook_path = data_dir / "mortflow.xlsx"
+        if workbook_path.is_file():
+            from tools.workbook import compile_workbook
+
+            try:
+                counts = compile_workbook(workbook_path, data_dir)
+            except (ValueError, FileNotFoundError) as exc:
+                print(
+                    f"[pipeline] {workbook_path.name} could not be imported: {exc}",
+                    file=sys.stderr,
+                )
+                return 2
+            print(
+                f"[pipeline] imported {workbook_path.name}: {counts['properties']} properties "
+                f"-> {data_dir}"
+            )
     portfolio_path = (
-        Path(args.portfolio) if args.portfolio is not None else resolve_data_dir() / "portfolio.yaml"
+        Path(args.portfolio) if args.portfolio is not None else data_dir / "portfolio.yaml"
     )
     if not portfolio_path.is_file():
         print(f"[pipeline] portfolio file not found: {portfolio_path}", file=sys.stderr)

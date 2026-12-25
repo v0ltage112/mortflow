@@ -30,6 +30,7 @@ _COMMANDS: Dict[str, Tuple[str, str]] = {
     "setup": ("tools.setup_local", "Point mortflow at your data and output folders"),
     "check": ("tools.doctor", "Check the configured data folder's inputs and wiring"),
     "new-property": ("tools.new_property", "Scaffold a new property folder and portfolio entry"),
+    "workbook": ("tools.workbook", "Create or import the Excel input workbook (mortflow.xlsx)"),
     "baseline": ("tools.baseline", "Build contract-only baseline schedules"),
     "run": ("tools.pipeline", "Run the whole pipeline (baseline, portfolio, run record)"),
     "open": ("tools.open_results", "Open the latest results page (start_here.html)"),

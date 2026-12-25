@@ -74,11 +74,14 @@ mortflow/
 │   ├── bench_engine.py         # Dev-only timing probe for load + simulation
 │   ├── doctor.py               # Preflight: checks a data folder's inputs and wiring
 │   ├── new_property.py         # Scaffolds a property folder + portfolio entry from a template
+│   ├── open_results.py         # Opens the latest start_here.html (or the out folder)
 │   ├── pipeline.py             # Ordered pipeline (baseline then portfolio) + run record
 │   ├── portfolio.py            # Portfolio runner + summary formatter
 │   ├── rebaseline_golden.py    # Re-captures the locked golden fixtures (dry run by default)
 │   ├── setup_local.py          # Writes paths.local.yaml to point at your own data
-│   └── verify_calendar.py      # Holiday cross-check against the holidays library (dev)
+│   ├── summary_page.py         # Plain-English one-page HTML results summary
+│   ├── verify_calendar.py      # Holiday cross-check against the holidays library (dev)
+│   └── workbook.py             # Excel input workbook: template + compile to model files
 ├── templates/                  # Starter inputs / tenancy / actuals files for new-property
 ├── tests/                      # Pytest coverage for engine, tax, metrics, paths
 ├── paths.sample.yaml           # Tracked template: copy to paths.local.yaml
@@ -169,7 +172,13 @@ Every model input is **YAML or CSV** (Excel files are outputs only). Your own da
 | Tenancy details | `<property>/tenancy.local.yaml` | tax on (let properties) | private, git-ignored |
 | Lender rulebook | `lenders/<lender>.local.yaml` | optional | falls back to `sample_lender.yaml` |
 
-Two ways to start: copy `data_sample/` to your own data folder and replace the values (drop the `.sample` suffix), or run `python -m mortflow new-property --name "Flat 2" --kind investment` to scaffold a property from `templates/` (the placeholders are marked `TODO`). Then run `python -m mortflow check` - it lists anything missing, still marked `TODO`, unknown or retired - before `python -m mortflow run`. Full reference: `docs/inputs.md`.
+Three ways to start:
+
+1. **Excel workbook (easiest):** `python -m mortflow workbook template` writes `mortflow.xlsx` into your data folder. Type only in the yellow cells (dropdowns and hover notes guide you; the `Example` sheet shows a completed set of rows), then `python -m mortflow run`: it imports the workbook first and rewrites `portfolio.yaml` and the per-property files from it. The engine, the maths and the locked test numbers are unchanged.
+2. **Copy the sample:** copy `data_sample/` to your own data folder and replace the values (drop the `.sample` suffix).
+3. **Scaffold one property:** `python -m mortflow new-property --name "Flat 2" --kind investment` writes the starter files from `templates/` (placeholders marked `TODO`).
+
+Then run `python -m mortflow check` - it lists anything missing, still marked `TODO`, unknown or retired - before `python -m mortflow run`. Full reference: `docs/inputs.md`.
 
 ---
 
@@ -193,7 +202,7 @@ On Windows, clone to a folder that is not inside a cloud-synced directory (for e
 
 Straight after cloning, run `run_sample.bat` (Windows) to execute a full run against the bundled sample data with no further setup. To use your own data instead, run `python -m tools.setup_local` once, or drop your data into the gitignored `data/` folder (see Data & output locations above and `docs/local_data.md`).
 
-`run.bat` provides a one-click path on Windows for real-data runs: it creates the virtual environment (if needed), installs dependencies, builds the baselines for the portfolio, and runs the regular portfolio batch through `tools.pipeline`, which also records the run under `out/runs/`. It reads the configured data and output folders, so it writes wherever `MORTGAGE_DATA_DIR` / `MORTGAGE_OUT_DIR` (or `paths.local.yaml`) point. When nothing is configured it stops with a message rather than quietly running the bundled sample data.
+`run.bat` provides a one-click path on Windows for real-data runs: it creates the virtual environment (if needed), installs dependencies, builds the baselines for the portfolio, and runs the regular portfolio batch through `tools.pipeline`, which also records the run under `out/runs/`. It reads the configured data and output folders, so it writes wherever `MORTGAGE_DATA_DIR` / `MORTGAGE_OUT_DIR` (or `paths.local.yaml`) point. When nothing is configured it stops with a message rather than quietly running the bundled sample data. Double-clicking it shows a small numbered menu: 1 Check my files, 2 Run mortflow, 3 Open the last summary, 4 Set up my data folder, 5 Exit. The summary page (`out/start_here.html`) opens automatically after a run.
 
 ### One command: `python -m mortflow`
 
@@ -203,8 +212,10 @@ All the tools are also reachable through one entry point, run from the repo root
 python -m mortflow setup --data "D:/path/to/data" --out "D:/path/to/out"
 python -m mortflow check                  # what is missing or ignored in the inputs
 python -m mortflow new-property --name "Flat 2" --kind investment
+python -m mortflow workbook template     # create the Excel input workbook (mortflow.xlsx)
 python -m mortflow baseline --strict-baseline
 python -m mortflow run                    # baseline + portfolio + run record
+python -m mortflow open                   # open out/start_here.html (plain-English summary)
 python -m mortflow audit                  # public-repo privacy check
 ```
 
@@ -244,6 +255,8 @@ python -m tools.portfolio --portfolio data/portfolio.yaml --out out/portfolio
 ```
 
 Use `--only "Property Name"` to run a single entry from the portfolio file.
+
+The runner also writes `out/start_here.html`: one plain-English page with a card per property (what you still owe, what it is worth, loan compared to value, monthly payment, payoff date, the bank check and the overpayment-limit check), per-currency totals, and links to the workbook and CSVs. It works offline in any browser, light or dark. Open it with `python -m mortflow open` (or double-click `run.bat` and choose 3).
 
 The runner discovers properties from `portfolio.yaml` alone, so enabling, disabling, or adding a property is a config-only change with no code edit. Each property keeps its own currency: the rollup writes `portfolio_totals_by_currency.csv` (and a matching workbook sheet) that totals value per currency and never sums a non-euro property, such as a PKR-denominated one, into the euro aggregate.
 
@@ -296,7 +309,7 @@ The pytest suite covers reconciliation tolerances, interest accrual, valuation b
 ```bash
 python -m pytest
 ```
-Expected: **331 passed, 0 skipped, 0 failed**.
+Expected: **355 passed, 0 skipped, 0 failed**.
 
 The parametrised behaviour tests always run against the bundled `data_sample/` folder, whatever a local `paths.local.yaml` points to; set `MORTGAGE_TEST_DATA_DIR` to run them against another data folder on purpose. The golden master (`tests/fixtures/golden/`) and the characterisation tests stay pinned to the sample either way. After an intentional change that moves locked outputs, re-capture the fixtures with `python -m tools.rebaseline_golden` (dry run) and `--apply`.
 
@@ -348,7 +361,7 @@ The occupancy ratio comes from the tenancy dates (days let, plus gaps between te
 | v2.2.0 | 2026-07-17 | Overpayment cap (compute and flag). The BOI voluntary-overpayment allowance is now computed in real euros per property (max(10% of the monthly instalment, EUR 65 floor), resolved from the effective-dated lender profile) and emitted as the additive `overpayment_cap_allowance_eur` monthly column. Three further additive columns report the per-payment headroom, an ok / approaching / breached flag (amber trip point at 90% of the allowance, a single named constant), and a context-only lifetime cumulative. The allowance, headroom, and flag are surfaced on the per-property Summary sheet and the portfolio rollup. Engine maths byte-identical to v2.1.0: only additive columns and presentation rows changed; golden masters re-baselined once for the new column set. Tests: 171 passed, 4 skipped. Rollback v2.1.0. |
 
 
-**Since v2.2.0 (on `main`, unreleased):** `python -m tools.setup_local` plus `docs/local_data.md` and the gitignored `data/` default; baseline runs now apply the lender profile (five baseline fixtures re-baselined, `tools/rebaseline_golden.py` added); test discovery pinned to `data_sample/`; ruff config and a GitHub Actions workflow; refreshed stale doc status; engine modules reorganised (schema, monthly assembly and CLI split behind unchanged import paths, phase history moved to `docs/refactor_history.md`) with no change to any figure, column, file name or fixture and `run_engine` roughly nine times faster on the sample, plus a dev-only timing probe `tools/bench_engine.py`; the public-repo privacy scrub and audit (`docs/privacy.md`, `python -m tools.audit_public`); and the inputs reference plus preflight checker (`docs/inputs.md`, `python -m tools.doctor`); and the unified `python -m mortflow` command with `new-property` scaffolding + `templates/`, config-driven defaults for every tool, and a shared `bootstrap.bat`; and the Phase 3 schema hardening: one shared key registry (`src/engine/schema_keys.py`) used by both the loader and doctor, fail-fast unknown keys, deprecation warnings on retired legacy keys, and the bundled samples/templates scrubbed of inert and retired keys (the 2 `baseline.effective.inputs.yaml` fixtures re-baselined, no numeric output changed); plus a README "what data you bring" table and `doctor` warnings for unfilled TODO placeholders. Rollback reference remains `v2.2.0`.
+**Since v2.2.0 (on `main`, unreleased):** `python -m tools.setup_local` plus `docs/local_data.md` and the gitignored `data/` default; baseline runs now apply the lender profile (five baseline fixtures re-baselined, `tools/rebaseline_golden.py` added); test discovery pinned to `data_sample/`; ruff config and a GitHub Actions workflow; refreshed stale doc status; engine modules reorganised (schema, monthly assembly and CLI split behind unchanged import paths, phase history moved to `docs/refactor_history.md`) with no change to any figure, column, file name or fixture and `run_engine` roughly nine times faster on the sample, plus a dev-only timing probe `tools/bench_engine.py`; the public-repo privacy scrub and audit (`docs/privacy.md`, `python -m tools.audit_public`); and the inputs reference plus preflight checker (`docs/inputs.md`, `python -m tools.doctor`); and the unified `python -m mortflow` command with `new-property` scaffolding + `templates/`, config-driven defaults for every tool, and a shared `bootstrap.bat`; and the Phase 3 schema hardening: one shared key registry (`src/engine/schema_keys.py`) used by both the loader and doctor, fail-fast unknown keys, deprecation warnings on retired legacy keys, and the bundled samples/templates scrubbed of inert and retired keys (the 2 `baseline.effective.inputs.yaml` fixtures re-baselined, no numeric output changed); plus a README "what data you bring" table and `doctor` warnings for unfilled TODO placeholders; the UX and speed pass: one-page plain-English results summary `out/start_here.html` (offline, light/dark, `docs/HTML_DESIGN_CONTRACT.md`), `mortflow open`, a numbered `run.bat` menu, plain-English error stops, the yellow-cell Excel input workbook (`mortflow workbook template|import`, auto-imported by `run`), lazy engine imports (`check` 1.8s -> 0.3s), an in-process portfolio runner, and a cached pip install in `bootstrap.bat`. Rollback reference remains `v2.2.0`.
 
 ---
 
