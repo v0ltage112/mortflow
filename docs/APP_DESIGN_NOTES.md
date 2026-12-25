@@ -54,8 +54,9 @@ colour, icon shape and label.
   portfolio, check failure.
 - Empty states: Results before the first run (what will appear, why, one button);
   Files before the first run (what will appear).
-- Files: groups by property (named from `portfolio.yaml`), labels by file name,
-  long names wrap, trailing `runs/` history is never listed.
+- Files: `Portfolio` group from `out/portfolio/`, then one group per property
+  (named from `portfolio.yaml`, its `baseline/` files sorted last), labels by
+  file name, long names wrap, trailing `runs/` history is never listed.
 
 ## Sources used in this pass
 

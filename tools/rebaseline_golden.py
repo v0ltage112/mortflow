@@ -47,19 +47,26 @@ GOLDEN_DIR = _REPO_ROOT / "tests" / "fixtures" / "golden"
 # The lock manifest. Mirrors tests/test_golden_master.py, which compares these
 # files; keep the two in step when a locked file is added or removed.
 CSV_SUBDIR = "csv"
-COMMON_PROPERTY_CSV_FILES = [
+# Runtime layout: model CSVs under <scope>/csv/, baseline CSVs and the effective
+# inputs under <scope>/baseline/, the rollup under portfolio/csv/.
+BASELINE_DIRNAME = "baseline"
+PORTFOLIO_OUT_DIRNAME = "portfolio"
+BASELINE_CSV_FILES = [
     "baseline_monthly.csv",
     "baseline_reconcile.csv",
     "baseline_events_daily.csv",
+]
+BASELINE_CSV_SCOPES = ["property-a", "property-b"]
+MODEL_COMMON_CSV_FILES = [
     "schedule_monthly.csv",
     "reconcile.csv",
     "events_daily.csv",
 ]
 TAX_CSV_FILES = ["tax_year.csv", "tax_audit.csv"]
 VALUATION_ONLY_CSV_FILES = ["valuation_schedule.csv"]
-PROPERTY_CSV_FILES = {
-    "property-a": COMMON_PROPERTY_CSV_FILES + TAX_CSV_FILES,
-    "property-b": COMMON_PROPERTY_CSV_FILES,
+PROPERTY_MODEL_CSV_FILES = {
+    "property-a": MODEL_COMMON_CSV_FILES + TAX_CSV_FILES,
+    "property-b": MODEL_COMMON_CSV_FILES,
     "property-c": VALUATION_ONLY_CSV_FILES,
 }
 ROOT_CSV_FILES = ["portfolio_summary.csv"]
@@ -150,20 +157,28 @@ def _summary_csv_text(workbook_path: Path) -> str:
 def collect_produced(out_dir: Path) -> Dict[Path, str]:
     """Map each locked fixture path to the freshly produced text for it.
 
-    The produced side lives at the runtime layout (CSVs under a csv/
-    sub-folder, workbooks at the property root, the rollup under the top-level
-    csv/ folder); the fixture side is the committed path under
+    The produced side lives at the runtime layout: model CSVs under
+    ``<scope>/csv/``, baseline CSVs and the effective inputs under
+    ``<scope>/baseline/``, the rollup under ``portfolio/csv/``, and the
+    workbooks at their roots; the fixture side is the committed path under
     tests/fixtures/golden/.
     """
     produced: Dict[Path, str] = {}
 
-    for scope, names in PROPERTY_CSV_FILES.items():
+    for scope, names in PROPERTY_MODEL_CSV_FILES.items():
         for name in names:
             source = out_dir / scope / CSV_SUBDIR / name
             produced[GOLDEN_DIR / scope / name] = _read_text(source)
 
+    for scope in BASELINE_CSV_SCOPES:
+        for name in BASELINE_CSV_FILES:
+            source = out_dir / scope / BASELINE_DIRNAME / CSV_SUBDIR / name
+            produced[GOLDEN_DIR / scope / name] = _read_text(source)
+
     for name in ROOT_CSV_FILES:
-        produced[GOLDEN_DIR / name] = _read_text(out_dir / CSV_SUBDIR / name)
+        produced[GOLDEN_DIR / name] = _read_text(
+            out_dir / PORTFOLIO_OUT_DIRNAME / CSV_SUBDIR / name
+        )
 
     for scope in SUMMARY_SCOPES:
         workbook = out_dir / scope / f"{scope}_model.xlsx"
@@ -171,7 +186,7 @@ def collect_produced(out_dir: Path) -> Dict[Path, str]:
 
     for scope in BASELINE_INPUTS_SCOPES:
         produced[GOLDEN_DIR / scope / YAML_FILE] = _read_text(
-            out_dir / scope / YAML_FILE
+            out_dir / scope / BASELINE_DIRNAME / YAML_FILE
         )
 
     return produced

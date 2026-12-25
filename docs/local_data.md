@@ -83,6 +83,24 @@ Or run the steps yourself:
 Add `--strict-baseline` to the baseline command for the contract-only
 reference with overpayments and lump sums stripped.
 
+## What the output folder looks like
+
+```text
+<out>/
+├── start_here.html          open this first: the plain-English summary
+├── README.txt               a short map of the folder
+├── portfolio/               portfolio totals and the portfolio baseline (+ csv/)
+├── property_a/              one folder per property
+│   ├── property_a_model.xlsx    the full model workbook (all schedules)
+│   ├── csv/                     the same schedules as CSV files
+│   └── baseline/                the frozen contract-only baseline (+ csv/)
+└── runs/                    one folder per run (history; safe to ignore)
+```
+
+`python -m mortflow app` shows the same files with Open and Copy path buttons,
+and the next pipeline run removes the old flat copies (top-level
+`portfolio_summary.xlsx`, `csv/`, and baseline files beside the model CSVs).
+
 ## Keeping it private
 
 - `data/`, `out/`, `paths.local.yaml`, every `*.local.yaml` and `_private/` are

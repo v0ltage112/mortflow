@@ -5,8 +5,11 @@ from __future__ import annotations
 from datetime import date
 
 from tools.summary_page import (
+    GUIDE_FILENAME,
     PAGE_FILENAME,
+    render_output_guide,
     render_summary_page,
+    write_output_guide,
     write_summary_page,
 )
 
@@ -131,3 +134,17 @@ def test_write_summary_page_writes_start_here(tmp_path):
     assert page == tmp_path / PAGE_FILENAME
     assert page.is_file()
     assert "Your properties at a glance" in page.read_text(encoding="utf-8")
+
+
+def test_output_guide_lists_each_folder(tmp_path):
+    """README.txt maps the output folder in plain English and names each folder."""
+    text = render_output_guide(["property-a", "excel-flat"])
+    assert "start_here.html" in text
+    assert "portfolio/" in text
+    assert "property-a/" in text and "excel-flat/" in text
+    assert "runs/" in text
+    assert "baseline/" in text
+    guide = write_output_guide(tmp_path, ["property-a"])
+    assert guide == tmp_path / GUIDE_FILENAME
+    assert guide.is_file()
+    assert "property-a/" in guide.read_text(encoding="utf-8")

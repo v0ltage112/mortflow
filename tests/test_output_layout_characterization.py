@@ -109,6 +109,8 @@ DATA_SAMPLE = REPO_ROOT / "data_sample"
 # output.csv_subdir knob ("csv"); only the workbooks stay at the root. The
 # committed golden fixtures are unchanged and the S5 re-baseline owns moving them.
 CSV_SUBDIR = "csv"
+# Portfolio-wide reports (rollup workbook and csv/) live together under portfolio/.
+PORTFOLIO_DIRNAME = "portfolio"
 
 # ---------------------------------------------------------------------------
 # Locked v1.8.0 column vocabularies.
@@ -398,9 +400,9 @@ def test_property_csv_columns(
 
 def test_portfolio_summary_csv_columns(sample_pipeline_out: Path) -> None:
     """The portfolio rollup CSV has exactly the locked columns, in order."""
-    # Phase 8 / S3: the rollup CSV now lives under a top-level csv/ subfolder;
-    # portfolio_summary.xlsx still sits at the out root.
-    csv_path = sample_pipeline_out / CSV_SUBDIR / "portfolio_summary.csv"
+    # The rollup CSVs live under portfolio/csv/; the workbooks sit at the
+    # portfolio/ root.
+    csv_path = sample_pipeline_out / PORTFOLIO_DIRNAME / CSV_SUBDIR / "portfolio_summary.csv"
     assert csv_path.exists(), (
         f"portfolio_summary.csv was not produced at {csv_path}."
     )
@@ -418,7 +420,7 @@ def test_portfolio_summary_workbook_sheet(sample_pipeline_out: Path) -> None:
     """The portfolio rollup workbook has exactly two sheets: Portfolio and the
     per-currency totals.
     """
-    workbook_path = sample_pipeline_out / "portfolio_summary.xlsx"
+    workbook_path = sample_pipeline_out / PORTFOLIO_DIRNAME / "portfolio_summary.xlsx"
     assert workbook_path.exists(), (
         f"portfolio_summary.xlsx was not produced at {workbook_path}."
     )

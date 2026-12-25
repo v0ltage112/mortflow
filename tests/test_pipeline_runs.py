@@ -328,13 +328,21 @@ def test_pipeline_runs_both_stages_and_records_the_run(tmp_path, monkeypatch):
     code = pipeline.main(["--portfolio", str(portfolio_path), "--out", str(out_root)])
 
     assert code == 0
-    # The real outputs of both stages are present.
+    # The real outputs of both stages are present, in the organised layout:
+    # the summary page and folder guide at the root, portfolio-wide reports in
+    # portfolio/, each property's model outputs in its folder and its frozen
+    # baseline in baseline/.
+    assert (out_root / "start_here.html").is_file()
+    assert (out_root / "README.txt").is_file()
     assert (out_root / "property-a" / "property-a_model.xlsx").is_file()
     assert (out_root / "property-a" / "csv" / "schedule_monthly.csv").is_file()
-    assert (out_root / "property-a" / "baseline_kpis.xlsx").is_file()
-    assert (out_root / "property-a" / "csv" / "baseline_monthly.csv").is_file()
-    assert (out_root / "portfolio_summary.xlsx").is_file()
-    assert (out_root / "csv" / "portfolio_summary.csv").is_file()
+    assert (out_root / "property-a" / "baseline" / "baseline_kpis.xlsx").is_file()
+    assert (out_root / "property-a" / "baseline" / "csv" / "baseline_monthly.csv").is_file()
+    assert (out_root / "portfolio" / "portfolio_summary.xlsx").is_file()
+    assert (out_root / "portfolio" / "csv" / "portfolio_summary.csv").is_file()
+    assert sorted(p.name for p in out_root.iterdir()) == [
+        "README.txt", "portfolio", "property-a", "runs", "start_here.html",
+    ]
 
     manifests = list((out_root / "runs").glob("*/manifest.json"))
     assert len(manifests) == 1
@@ -349,16 +357,18 @@ def test_pipeline_runs_both_stages_and_records_the_run(tmp_path, monkeypatch):
 
     baseline_outputs = {o["path"] for o in manifest["steps"][0]["outputs"]}
     assert {
-        "portfolio_baseline_kpis.xlsx",
-        "property-a/baseline_kpis.xlsx",
-        "property-a/csv/baseline_monthly.csv",
+        "portfolio/portfolio_baseline_kpis.xlsx",
+        "property-a/baseline/baseline_kpis.xlsx",
+        "property-a/baseline/csv/baseline_monthly.csv",
     } <= baseline_outputs
     portfolio_outputs = {o["path"] for o in manifest["steps"][1]["outputs"]}
     assert {
         "property-a/property-a_model.xlsx",
         "property-a/csv/schedule_monthly.csv",
-        "portfolio_summary.xlsx",
-        "csv/portfolio_summary.csv",
+        "portfolio/portfolio_summary.xlsx",
+        "portfolio/csv/portfolio_summary.csv",
+        "start_here.html",
+        "README.txt",
     } <= portfolio_outputs
     # Every recorded output is fingerprinted, and the inputs are recorded too.
     assert all(len(o["sha256"]) == 64 and o["bytes"] > 0 for o in manifest["steps"][1]["outputs"])
@@ -483,10 +493,10 @@ def test_stage_baseline_executes_and_records_only_the_baseline_step(tmp_path, mo
 
     assert code == 0
     # The baseline artefacts are there; the portfolio-stage artefacts are not.
-    assert (out_root / "property-a" / "baseline_kpis.xlsx").is_file()
-    assert (out_root / "property-a" / "csv" / "baseline_monthly.csv").is_file()
+    assert (out_root / "property-a" / "baseline" / "baseline_kpis.xlsx").is_file()
+    assert (out_root / "property-a" / "baseline" / "csv" / "baseline_monthly.csv").is_file()
     assert not (out_root / "property-a" / "property-a_model.xlsx").exists()
-    assert not (out_root / "portfolio_summary.xlsx").exists()
+    assert not (out_root / "portfolio" / "portfolio_summary.xlsx").exists()
 
     manifest = json.loads(next((out_root / "runs").glob("*/manifest.json")).read_text(encoding="utf-8"))
     assert manifest["status"] == "ok"
@@ -509,8 +519,8 @@ def test_only_executes_the_portfolio_stage_for_one_property(tmp_path, monkeypatc
     assert (out_root / "property-b" / "property-b_model.xlsx").is_file()
     # Property A was not run and no baseline was built for anyone.
     assert not (out_root / "property-a" / "property-a_model.xlsx").exists()
-    assert not (out_root / "property-b" / "baseline_kpis.xlsx").exists()
-    summary = pd.read_csv(out_root / "csv" / "portfolio_summary.csv")
+    assert not (out_root / "property-b" / "baseline").exists()
+    summary = pd.read_csv(out_root / "portfolio" / "csv" / "portfolio_summary.csv")
     assert list(summary["property_name"]) == ["Property B"]
 
     manifest = json.loads(next((out_root / "runs").glob("*/manifest.json")).read_text(encoding="utf-8"))
@@ -547,14 +557,18 @@ def test_stage_outputs_scopes_by_stage_and_never_counts_the_run_record(tmp_path)
     """Stage outputs are the files each stage owns; the run record is excluded."""
     property_dir = tmp_path / "property-a"
     (property_dir / "csv").mkdir(parents=True)
+    (property_dir / "baseline" / "csv").mkdir(parents=True)
     (property_dir / "property-a_model.xlsx").write_bytes(b"workbook")
     (property_dir / "csv" / "schedule_monthly.csv").write_text("a\n", encoding="utf-8")
-    (property_dir / "baseline_kpis.xlsx").write_bytes(b"baseline workbook")
-    (property_dir / "csv" / "baseline_monthly.csv").write_text("b\n", encoding="utf-8")
-    (tmp_path / "portfolio_summary.xlsx").write_bytes(b"rollup workbook")
-    (tmp_path / "portfolio_baseline_kpis.xlsx").write_bytes(b"rollup baseline workbook")
-    (tmp_path / "csv").mkdir()
-    (tmp_path / "csv" / "portfolio_summary.csv").write_text("p\n", encoding="utf-8")
+    (property_dir / "baseline" / "baseline_kpis.xlsx").write_bytes(b"baseline workbook")
+    (property_dir / "baseline" / "csv" / "baseline_monthly.csv").write_text("b\n", encoding="utf-8")
+    portfolio_dir = tmp_path / "portfolio"
+    (portfolio_dir / "csv").mkdir(parents=True)
+    (portfolio_dir / "portfolio_summary.xlsx").write_bytes(b"rollup workbook")
+    (portfolio_dir / "portfolio_baseline_kpis.xlsx").write_bytes(b"rollup baseline workbook")
+    (portfolio_dir / "csv" / "portfolio_summary.csv").write_text("p\n", encoding="utf-8")
+    (tmp_path / "start_here.html").write_text("<h1>summary</h1>", encoding="utf-8")
+    (tmp_path / "README.txt").write_text("guide\n", encoding="utf-8")
     run_dir = tmp_path / "runs" / "20260101T000000Z-abcdef"
     run_dir.mkdir(parents=True)
     (run_dir / "manifest.json").write_text("{}", encoding="utf-8")
@@ -568,8 +582,40 @@ def test_stage_outputs_scopes_by_stage_and_never_counts_the_run_record(tmp_path)
         "schedule_monthly.csv",
         "portfolio_summary.xlsx",
         "portfolio_summary.csv",
+        "start_here.html",
+        "README.txt",
     } <= portfolio
     assert "manifest.json" not in baseline and "manifest.json" not in portfolio
+
+
+def test_legacy_output_locations_are_cleaned_on_the_next_run(tmp_path, monkeypatch):
+    """Old-layout copies are removed when a run writes the organised layout."""
+    monkeypatch.chdir(REPO_ROOT)
+    portfolio_path = _write_portfolio(tmp_path / "portfolio.yaml", [_sample_entry("Property A")])
+    out_root = tmp_path / "out"
+    legacy_prop = out_root / "property-a"
+    (legacy_prop / "csv").mkdir(parents=True)
+    (legacy_prop / "baseline_kpis.xlsx").write_bytes(b"old")
+    (legacy_prop / "baseline.effective.inputs.yaml").write_text("old", encoding="utf-8")
+    (legacy_prop / "csv" / "baseline_monthly.csv").write_text("old", encoding="utf-8")
+    (out_root / "portfolio_baseline_kpis.xlsx").write_bytes(b"old")
+    (out_root / "portfolio_summary.xlsx").write_bytes(b"old")
+    (out_root / "csv").mkdir()
+    (out_root / "csv" / "portfolio_summary.csv").write_text("old", encoding="utf-8")
+    (out_root / "csv" / "portfolio_totals_by_currency.csv").write_text("old", encoding="utf-8")
+
+    code = pipeline.main(["--portfolio", str(portfolio_path), "--out", str(out_root)])
+
+    assert code == 0
+    assert not (legacy_prop / "baseline_kpis.xlsx").exists()
+    assert not (legacy_prop / "baseline.effective.inputs.yaml").exists()
+    assert not (legacy_prop / "csv" / "baseline_monthly.csv").exists()
+    assert not (out_root / "portfolio_baseline_kpis.xlsx").exists()
+    assert not (out_root / "portfolio_summary.xlsx").exists()
+    assert not (out_root / "csv").exists()
+    assert (out_root / "portfolio" / "portfolio_summary.xlsx").is_file()
+    assert (out_root / "portfolio" / "csv" / "portfolio_summary.csv").is_file()
+    assert (out_root / "property-a" / "baseline" / "baseline_kpis.xlsx").is_file()
 
 
 def test_slug_falls_back_to_name_then_property():

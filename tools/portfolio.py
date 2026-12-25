@@ -44,8 +44,8 @@ from src.engine.kinds import is_valuation_only_entry
 from src.engine.report import format_columns
 # Output root and per-property paths come from the config layer instead of
 # being assumed relative to the current working directory.
-from src.paths import resolve_data_dir, resolve_out_dir, resolve_relative
-from tools.summary_page import write_summary_page
+from src.paths import PORTFOLIO_OUT_DIRNAME, resolve_data_dir, resolve_out_dir, resolve_relative
+from tools.summary_page import write_output_guide, write_summary_page
 
 # Default CSV sub-folder for the top-level portfolio rollup.
 DEFAULT_CSV_SUBDIR = "csv"
@@ -607,6 +607,28 @@ def _valuation_summary_row(
 
 # ---- Plain-English summary page data -----------------------------------------
 
+def _remove_legacy_portfolio_reports(out_root: Path, rollup_subdir: str, rollup_root: Path) -> None:
+    """Delete rollup files an older version wrote at the output root.
+
+    Best-effort tidy-up so a first run after the layout change leaves one copy
+    of each report. Never touches the new portfolio/ folder itself.
+    """
+    legacy_dir = (out_root / rollup_subdir) if rollup_subdir else out_root
+    if legacy_dir.resolve() != rollup_root.resolve():
+        for name in ("portfolio_summary.csv", "portfolio_totals_by_currency.csv"):
+            target = legacy_dir / name
+            if target.is_file():
+                target.unlink()
+        if legacy_dir.is_dir():
+            try:
+                legacy_dir.rmdir()  # only removes the old csv/ folder when empty
+            except OSError:
+                pass
+    legacy_book = out_root / "portfolio_summary.xlsx"
+    if legacy_book.is_file():
+        legacy_book.unlink()
+
+
 def _page_links(out_root: Path, out_dir: Path, csv_dir: Path, workbook_name: str,
                 is_mortgage: bool, tax_enabled: bool) -> List[Dict[str, str]]:
     """Return the workbook and CSV links shown on a property's HTML card."""
@@ -704,6 +726,7 @@ def main(argv=None):
 
     rows: List[Dict] = []
     page_entries: List[Dict] = []
+    folders: List[str] = []
     for p in props:
         if not p.get("enabled", False):
             continue
@@ -714,6 +737,8 @@ def main(argv=None):
         inputs_path = resolve_relative(portfolio_path, p["inputs"])
         slug = p.get("out_dir") or slugify(name)
         out_dir = out_root / slug
+        if out_dir.name not in folders:
+            folders.append(out_dir.name)
 
         try:
             prop_inputs, raw_cfg = load_inputs_with_raw(inputs_path)
@@ -809,16 +834,21 @@ def main(argv=None):
         # chr(92) is a backslash; stripping it too (alongside a forward slash)
         # tolerates a Windows-style separator in the configured sub-folder.
         rollup_subdir = ("" if raw_rollup_subdir is None else str(raw_rollup_subdir)).strip().strip("/" + chr(92))
-        rollup_csv_dir = (out_root / rollup_subdir) if rollup_subdir else out_root
+        # Portfolio-wide reports live together under portfolio/: the workbooks at
+        # its root and the rollup CSVs in its csv/ sub-folder.
+        rollup_root = out_root / PORTFOLIO_OUT_DIRNAME
+        rollup_csv_dir = (rollup_root / rollup_subdir) if rollup_subdir else rollup_root
         rollup_csv_dir.mkdir(parents=True, exist_ok=True)
         df.to_csv(rollup_csv_dir / "portfolio_summary.csv", index=False)
 
         totals = build_currency_totals(df)
         totals.to_csv(rollup_csv_dir / "portfolio_totals_by_currency.csv", index=False)
 
-        write_summary_xlsx(df, out_root / "portfolio_summary.xlsx", totals=totals)
+        write_summary_xlsx(df, rollup_root / "portfolio_summary.xlsx", totals=totals)
+        _remove_legacy_portfolio_reports(out_root, rollup_subdir, rollup_root)
 
         page = write_summary_page(out_root, page_entries, totals)
+        write_output_guide(out_root, folders)
         print(f"[tools.portfolio] summary page: {page}")
 
         summary_line = ", ".join(f"{r.currency} ({r.property_count})" for r in totals.itertuples())

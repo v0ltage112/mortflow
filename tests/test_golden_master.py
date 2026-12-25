@@ -69,10 +69,15 @@ REPO_ROOT = _find_repo_root(Path(__file__).resolve().parent)
 # Committed "expected" outputs.
 GOLDEN_DIR = REPO_ROOT / "tests" / "fixtures" / "golden"
 
-# Phase 8 / S3: the engine writes every CSV into this sub-folder, both under each
-# property folder and at the output root for the rollup. Produced files sit at
-# <scope>/csv/<name>; the committed fixtures stay at <scope>/<name>.
+# Every CSV lives in a csv/ sub-folder. Produced files sit at <scope>/csv/<name>
+# for model CSVs, <scope>/baseline/csv/<name> for baseline CSVs, and
+# portfolio/csv/<name> for the rollup; the committed fixtures stay at
+# <scope>/<name> and the golden root.
 CSV_SUBDIR = "csv"
+# Runtime layout: baseline artefacts live under <scope>/baseline/ and the
+# portfolio-wide rollup under portfolio/csv/.
+BASELINE_DIRNAME = "baseline"
+PORTFOLIO_OUT_DIRNAME = "portfolio"
 
 # Phase 11 / S1: per-scope locked file lists. Property A is an investment with
 # tax on, so it emits the Form 11 tax sheets; Property B is a primary residence
@@ -287,12 +292,13 @@ def test_property_csv_locked(generated_out: Path, scope: str, rel_name: str) -> 
     only locked file is `valuation_schedule.csv` (no baseline, loan, reconcile,
     or tax files exist for it).
     """
-    _assert_csv_matches(
-        # Produced side: one level deeper, under the property's csv/ folder.
-        generated_out / scope / CSV_SUBDIR / rel_name,
-        # Expected side: committed fixture, unchanged location and values.
-        GOLDEN_DIR / scope / rel_name,
-    )
+    # Produced side: model CSVs under <scope>/csv/, baseline CSVs under
+    # <scope>/baseline/csv/. Expected side: the committed fixture.
+    if rel_name.startswith("baseline"):
+        produced_path = generated_out / scope / BASELINE_DIRNAME / CSV_SUBDIR / rel_name
+    else:
+        produced_path = generated_out / scope / CSV_SUBDIR / rel_name
+    _assert_csv_matches(produced_path, GOLDEN_DIR / scope / rel_name)
 
 
 @pytest.mark.parametrize("rel_name", ROOT_CSV_FILES)
@@ -311,8 +317,8 @@ def test_root_csv_locked(generated_out: Path, rel_name: str) -> None:
     is re-baselined for the three-row rollup.
     """
     _assert_csv_matches(
-        # Produced side: under the top-level csv/ folder.
-        generated_out / CSV_SUBDIR / rel_name,
+        # Produced side: under the portfolio/ folder's csv/ sub-folder.
+        generated_out / PORTFOLIO_OUT_DIRNAME / CSV_SUBDIR / rel_name,
         # Expected side: committed fixture at the golden root.
         GOLDEN_DIR / rel_name,
     )
@@ -424,7 +430,7 @@ def test_effective_inputs_yaml_byte_equal(generated_out: Path, scope: str) -> No
     property never runs the baseline tool, so it produces no effective-inputs
     snapshot; property-c is excluded via BASELINE_INPUTS_SCOPES.
     """
-    actual_path = generated_out / scope / YAML_FILE
+    actual_path = generated_out / scope / BASELINE_DIRNAME / YAML_FILE
     expected_path = GOLDEN_DIR / scope / YAML_FILE
     assert expected_path.exists(), f"Missing golden fixture: {expected_path}"
     assert actual_path.exists(), f"Pipeline did not produce: {actual_path}"
