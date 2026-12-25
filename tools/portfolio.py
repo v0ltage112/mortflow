@@ -21,8 +21,6 @@ modelled figure.
 """
 from __future__ import annotations
 import argparse
-import subprocess
-import sys
 import datetime as _dt
 from pathlib import Path
 from typing import Dict, List, Optional
@@ -31,6 +29,7 @@ import yaml
 from openpyxl.styles import Font
 
 from src.engine import load_inputs_with_raw
+from src.engine.cli import run_property
 from src.metrics import compute_baseline_kpis
 # One canonical slugify lives in the engine, so the workbook slug and this
 # output-folder slug are produced by the same function; the lenient date parser
@@ -133,20 +132,18 @@ def order_portfolio_entries(entries: List[Dict]) -> List[Dict]:
 
 
 def run_engine_cli(inputs_path: Path, actuals_path: Optional[Path], out_dir: Path) -> None:
-    """Run python -m src.engine once for a single property.
+    """Run one property through the engine in-process and write its files.
 
-    Shells out to exactly the command a person would type by hand, so the
-    portfolio runner and a manual run produce identical per-property files. A
-    valuation-only property has no bank loan to reconcile, so actuals_path is
-    None and --actuals is left off; the engine then takes its no-mortgage
-    valuation-only path.
+    Finance note: this used to shell out to ``python -m src.engine`` per
+    property. Calling the same entry function in-process produces identical
+    files (same writer code) without paying for a new Python interpreter and a
+    pandas import on every property, and any config error surfaces directly
+    instead of inside a child traceback. A valuation-only property has no bank
+    loan to reconcile, so actuals_path is None and the engine takes its
+    no-mortgage valuation-only path.
     """
     out_dir.mkdir(parents=True, exist_ok=True)
-    cmd = [sys.executable, "-m", "src.engine", "--inputs", str(inputs_path)]
-    if actuals_path is not None:
-        cmd += ["--actuals", str(actuals_path)]
-    cmd += ["--out", str(out_dir)]
-    subprocess.run(cmd, check=True)
+    run_property(inputs_path, actuals_path, out_dir)
 
 
 # ---- Shared coercion helpers -------------------------------------------------

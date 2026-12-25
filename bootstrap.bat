@@ -20,5 +20,13 @@ if errorlevel 1 (
   exit /b 1
 )
 
+REM Skip the install when requirements.txt is unchanged since the last install
+REM (saves several seconds on every launch); install again when it changes.
+if exist ".venv\.requirements.installed" (
+  fc /b requirements.txt ".venv\.requirements.installed" >nul 2>&1
+  if not errorlevel 1 goto :ready
+)
 pip install -r requirements.txt || exit /b 1
+copy /y requirements.txt ".venv\.requirements.installed" >nul
+:ready
 exit /b 0

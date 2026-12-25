@@ -23,6 +23,7 @@ from __future__ import annotations
 import argparse
 import sys
 from pathlib import Path
+from typing import Optional, Sequence
 
 from .schema import load_actuals, load_inputs_with_raw
 from .simulate import run_engine
@@ -35,47 +36,29 @@ from ..tax import load_tenancies, compute_tax_year_table
 from ..paths import resolve_out_dir, resolve_relative
 
 
-def main():
-    """Entry point used by ``python -m src.engine``.
+def run_property(
+    inputs_path: Path, actuals_path: Optional[Path], out_dir: Optional[Path] = None
+) -> None:
+    """Run one property end to end and write its outputs.
 
-    Finance note: this is the button that produces the deliverables. It reads
-    the configuration and bank statement, runs the model, assembles the Summary
+    Finance note: this is the button that produces the deliverables. It reads the
+    configuration and bank statement, runs the model, assembles the Summary
     headline figures (as-of balance, YTD interest/principal, next payment, LTV),
     and writes the Excel workbook and CSVs that the business actually reviews.
 
-    The CLI is intentionally lightweight: load configuration, run the engine,
-    and write CSV/XLSX artefacts.  Any consumer that needs to re-use the logic
-    should import :func:`run_engine` directly instead of shelling out.
+    Shared by ``python -m src.engine`` and the in-process portfolio runner, so
+    both produce identical files without a subprocess. ``out_dir`` is an explicit
+    output folder; None resolves it from config. Raises ValueError for a config
+    the CLI reports as a usage error (missing actuals, nothing to run).
     """
-    # Plain-English progress line for troubleshooting (stderr only; the stdout
-    # "Wrote outputs to:" line below stays byte-identical for the golden master).
-    print("[engine.__main__] starting CLI run", file=sys.stderr)
-
-    ap = argparse.ArgumentParser(description="Daily mortgage engine (ACT/365)")
-    ap.add_argument("--inputs", type=Path, required=True, help="Path to inputs.yaml")
-    # --actuals is optional at the parser level so a no-mortgage (valuation-only)
-    # property can omit it. A mortgage-enabled property that omits it still
-    # errors below, preserving the original contract for the loan path.
-    ap.add_argument(
-        "--actuals",
-        type=Path,
-        required=False,
-        default=None,
-        help="Path to actuals.csv (required for a mortgage property)",
-    )
-    # --out is optional now.  When omitted, the output folder is resolved through
-    # the config layer (CLI > MORTGAGE_OUT_DIR > paths.local.yaml > <repo>/out).
-    ap.add_argument("--out", type=Path, default=None, help="Output folder (overrides config)")
-    args = ap.parse_args()
-
     # Resolve the output directory through the config layer.  Passing the raw CLI
     # value (or None) keeps an explicit --out as the highest-priority source.
-    out_dir = resolve_out_dir(str(args.out) if args.out is not None else None)
+    out_dir = resolve_out_dir(str(out_dir) if out_dir is not None else None)
     out_dir.mkdir(parents=True, exist_ok=True)
 
     # One strict parse of the config feeds both the parsed Inputs and the raw
     # mapping (portal snapshots, tax switches) used further down the run.
-    inputs, raw_cfg = load_inputs_with_raw(args.inputs)
+    inputs, raw_cfg = load_inputs_with_raw(inputs_path)
 
     # A no-mortgage property has no loan schedule, reconcile, or tax to run.
     # Branch to the valuation-only path, which writes a minimal value-over-time
@@ -85,8 +68,8 @@ def main():
     if meta is not None and not meta.mortgage_enabled:
         if not meta.valuation_enabled:
             # Mortgage off and valuation off means there is nothing to compute.
-            ap.error("property has neither mortgage nor valuation enabled; nothing to run")
-        run_valuation_only(inputs, args.inputs, out_dir, raw_cfg=raw_cfg)
+            raise ValueError("property has neither mortgage nor valuation enabled; nothing to run")
+        run_valuation_only(inputs, inputs_path, out_dir, raw_cfg=raw_cfg)
         # Completion line mirrors the mortgage path for consistent troubleshooting.
         print("[engine.__main__] CLI run complete", file=sys.stderr)
         return
@@ -94,10 +77,10 @@ def main():
     # A mortgage-enabled property must have a bank-actuals CSV to reconcile
     # against; --actuals is optional at the parser level only so the valuation-
     # only path above can omit it.
-    if args.actuals is None:
-        ap.error("--actuals is required for a mortgage-enabled property")
+    if actuals_path is None:
+        raise ValueError("--actuals is required for a mortgage-enabled property")
 
-    actuals = load_actuals(args.actuals)
+    actuals = load_actuals(actuals_path)
 
     # Core engine run ---------------------------------------------------------
     monthly, reconcile, events = run_engine(inputs, actuals)
@@ -124,8 +107,8 @@ def main():
         # Tax computations are optional and live in ``src.tax``.  They reuse the
         # monthly schedule produced earlier and therefore inherit the same
         # assumptions as the engine.
-        pref = resolve_relative(args.inputs, tax_cfg.get("tenancy_file", "tenancy.local.yaml"))
-        fb = resolve_relative(args.inputs, "tenancy.sample.yaml")
+        pref = resolve_relative(inputs_path, tax_cfg.get("tenancy_file", "tenancy.local.yaml"))
+        fb = resolve_relative(inputs_path, "tenancy.sample.yaml")
         tenancies, policy, _ = load_tenancies(pref, fb)
         tax_year_df, ten_log_df = compute_tax_year_table(monthly, raw_cfg, tenancies, policy)
 
@@ -169,6 +152,36 @@ def main():
     print("Wrote outputs to:", out_dir.resolve())
     # Plain-English completion line for troubleshooting (stderr only).
     print("[engine.__main__] CLI run complete", file=sys.stderr)
+
+
+def main(argv: Optional[Sequence[str]] = None):
+    """Entry point used by ``python -m src.engine``."""
+    # Plain-English progress line for troubleshooting (stderr only; the stdout
+    # "Wrote outputs to:" line below stays byte-identical for the golden master).
+    print("[engine.__main__] starting CLI run", file=sys.stderr)
+
+    ap = argparse.ArgumentParser(description="Daily mortgage engine (ACT/365)")
+    ap.add_argument("--inputs", type=Path, required=True, help="Path to inputs.yaml")
+    # --actuals is optional at the parser level so a no-mortgage (valuation-only)
+    # property can omit it. A mortgage-enabled property that omits it still
+    # errors below, preserving the original contract for the loan path.
+    ap.add_argument(
+        "--actuals",
+        type=Path,
+        required=False,
+        default=None,
+        help="Path to actuals.csv (required for a mortgage property)",
+    )
+    # --out is optional now.  When omitted, the output folder is resolved through
+    # the config layer (CLI > MORTGAGE_OUT_DIR > paths.local.yaml > <repo>/out).
+    ap.add_argument("--out", type=Path, default=None, help="Output folder (overrides config)")
+    args = ap.parse_args(argv)
+
+    try:
+        run_property(args.inputs, args.actuals, args.out)
+    except ValueError as exc:
+        # Keep the original usage-error shape: message plus exit code 2.
+        ap.error(str(exc))
 
 
 if __name__ == "__main__":

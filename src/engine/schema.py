@@ -27,13 +27,14 @@ from __future__ import annotations
 import sys
 from datetime import date, timedelta
 from pathlib import Path
-from typing import List, Optional, Tuple
+from typing import TYPE_CHECKING, List, Optional, Tuple
 
-import numpy as np
-import pandas as pd
 import yaml
 
 from .helpers import ensure_date, ym_int, growth_to_decimal, month_index
+
+if TYPE_CHECKING:  # pragma: no cover - typing only; pandas/numpy load lazily at runtime
+    import pandas as pd
 from .kinds import (
     DEFAULT_KIND,
     KIND_DEFAULT_TOGGLES,
@@ -860,6 +861,11 @@ def load_actuals(csv_path: Path) -> pd.DataFrame:
     match the bank feed: payments are negative while interest and drawdown
     amounts are positive.
     """
+    # Imported lazily so the loader stays importable without pandas/numpy for
+    # the light tools (doctor, help) that never read a bank CSV.
+    import numpy as np
+    import pandas as pd
+
     df = pd.read_csv(csv_path, parse_dates=["date"])
     df["date"] = df["date"].dt.date
     df["ym"] = df["date"].apply(ym_int)

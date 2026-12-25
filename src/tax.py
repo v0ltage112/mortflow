@@ -10,9 +10,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import date, timedelta
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
+from typing import TYPE_CHECKING, Dict, List, Optional, Tuple
 
-import pandas as pd
+if TYPE_CHECKING:  # pragma: no cover - typing only; pandas loads lazily at runtime
+    import pandas as pd
 import yaml
 
 # The month-end helper is shared with the engine so the tax year and the
@@ -27,6 +28,10 @@ from .engine.helpers import eom as _eom
 def _ensure_date(x) -> date:
     if isinstance(x, date):
         return x
+    # Imported lazily, and only when a text date actually needs parsing, so a
+    # YAML date (already a date object) never pulls in pandas.
+    import pandas as pd
+
     return pd.to_datetime(str(x)).date()
 
 
@@ -156,6 +161,9 @@ def compute_tax_year_table(
     if "posting_date" not in monthly.columns or "interest_used" not in monthly.columns:
         raise ValueError("Monthly table missing 'posting_date' or 'interest_used'.")
 
+    # Loaded lazily so importing this module does not pull in pandas.
+    import pandas as pd
+
     # Figure modelling span & availability calendar
     dd = pd.to_datetime(inputs_raw["loan"]["drawdown_date"]).date()
     end_date = pd.to_datetime(inputs_raw.get("modelling", {}).get("end_date")).date() \
@@ -249,6 +257,9 @@ def compute_tax_monthly_audit(
     """
     if "posting_date" not in monthly.columns or "interest_used" not in monthly.columns:
         raise ValueError("Monthly table missing 'posting_date' or 'interest_used'.")
+
+    # Loaded lazily so importing this module does not pull in pandas.
+    import pandas as pd
 
     dd = pd.to_datetime(inputs_raw["loan"]["drawdown_date"]).date()
     end_date = pd.to_datetime(inputs_raw.get("modelling", {}).get("end_date")).date() \

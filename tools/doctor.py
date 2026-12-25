@@ -36,14 +36,12 @@ if str(_REPO_ROOT) not in sys.path:
 import yaml  # noqa: E402
 
 from src.engine.kinds import _KIND_ALIASES, VALUATION_ONLY_KINDS  # noqa: E402
-from src.engine.schema import load_inputs_with_raw  # noqa: E402
 from src.engine.schema_keys import scan_input_keys  # noqa: E402
 from src.paths import (  # noqa: E402
     resolve_data_dir_with_source,
     resolve_out_dir_with_source,
     resolve_relative,
 )
-from src.tax import load_tenancies  # noqa: E402
 
 
 # --------------------------- schema knowledge ---------------------------------
@@ -172,6 +170,8 @@ def _check_tenancy(
             f"tax is enabled but no tenancy file exists at {preferred} or {fallback}"
         )
         return
+    from src.tax import load_tenancies
+
     try:
         tenancies, _policy, tenancy_raw = load_tenancies(preferred, fallback)
     except Exception as exc:  # malformed YAML or a missing required key
@@ -260,6 +260,8 @@ def check_property(portfolio_path: Path, entry: Dict) -> PropertyResult:
             f"{inputs_path.name} still has {todo_markers} TODO marker(s); "
             "replace the placeholder values"
         )
+    from src.engine.schema import load_inputs_with_raw
+
     try:
         soft_raw = yaml.safe_load(inputs_path.read_text(encoding="utf-8"))
     except (yaml.YAMLError, OSError):

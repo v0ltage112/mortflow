@@ -26,8 +26,6 @@ from __future__ import annotations
 
 from datetime import date, datetime, timedelta
 
-import pandas as pd
-
 
 def ensure_date(x) -> date:
     """Return a :class:`datetime.date` regardless of the input type.
@@ -65,6 +63,10 @@ def try_ensure_date(x) -> date | None:
     Technical note: the single home for the lenient rule that used to exist as
     two private copies (``metrics._to_date`` and ``tools/portfolio._to_date``).
     """
+    # Imported lazily: pandas is only needed on the lenient fallback path, and a
+    # top-level import would make every light tool (doctor, help) pay for it.
+    import pandas as pd
+
     if x is None:
         return None
     if isinstance(x, datetime):
