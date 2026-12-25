@@ -226,24 +226,32 @@ python -m mortflow audit                  # public-repo privacy check
 
 ### One window: `python -m mortflow app`
 
-For a non-technical user this is the whole product in one page: it starts a tiny
-web server on this PC only (`127.0.0.1`, never the network), opens the browser,
-and offers five numbered cards:
+For a non-technical user this is the whole product in one window. It starts a tiny
+web server on this PC only (`127.0.0.1`, never the network), opens an app window
+(Edge, Chrome or Opera in chromeless `--app` mode when installed, otherwise your
+usual browser), and walks through six steps:
 
-| Card | What it does | How it helps |
+| Step | What it does | How it helps |
 | --- | --- | --- |
-| 1 Your folders | Shows the data and output folders, and where each was set; buttons to open them in Explorer; "Change folders..." saves new ones (same check as `setup_local`) | No config files to edit |
-| 2 Fill in the workbook | Create `mortflow.xlsx` from the template (asks before replacing) and open it in Excel | One Excel file is the only input |
-| 3 Check | Runs the doctor and shows one plain list per property: ok / warnings / needs fixing | Fix typos before waiting for a run |
-| 4 Run | Runs the pipeline (same code as `mortflow run`), shows the log, reloads when done | One button; results are regenerated every time |
-| 5 Results | Shows `out/start_here.html` inside the window, with its links to the model workbook and CSVs | No files to hunt for |
+| 1 Folders | Shows the data and output folders and where each was set; Copy path, Open folder; "Change folders" saves new ones (same check as `setup_local`) | No config files to edit |
+| 2 Workbook | Create `mortflow.xlsx` from the template (asks before replacing) and open it in Excel | One Excel file is the only input |
+| 3 Check | Runs the doctor and lists per property: ok / warnings / needs fixing | Fix typos before waiting for a run |
+| 4 Run | Starts the pipeline in the background; a stage trail ticks off Read the workbook -> Build baselines -> Run your properties -> Write the summary page as the real log lines arrive, with elapsed time, Stop run, and a collapsible log | Live feedback; scripted progress is never invented |
+| 5 Results | Shows `out/start_here.html` inside the window; empty state before the first run | No files to hunt for |
+| 6 Files | Lists every generated workbook and CSV by property (`Model workbook (all schedules)`, `Monthly schedule (CSV)`, `Tax by year (CSV)`, ...) with Open (in Excel), Copy path and Show in folder | Schedules ready to paste and review |
+
+The status pill answers one question at a time: Ready, Workbook changed (the
+workbook is newer than the last run), No workbook yet, Needs setup, or Sample
+data. The Run button in the header is the single primary action on screen.
 
 Tech stack: Python's standard library `http.server` (no new dependencies), one
 self-contained HTML page (`tools/app_page.html`, inline CSS/JS, no frameworks,
 no external requests), small JSON endpoints for the actions above, and
 `openpyxl` (already installed) for the workbook. Closing the window or pressing
-Ctrl+C stops it. `python -m mortflow app --no-browser --port 8123` skips the
-browser or pins a port.
+Ctrl+C stops it. Flags: `--browser` opens a normal tab, `--no-browser` opens no
+window, `--port 8123` pins the port; `MORTGAGE_APP_BROWSER` overrides the browser
+executable for app-window mode. Design decisions and sources are in
+`docs/APP_DESIGN_NOTES.md`.
 
 ---
 
@@ -385,7 +393,7 @@ The occupancy ratio comes from the tenancy dates (days let, plus gaps between te
 | v2.2.0 | 2026-07-17 | Overpayment cap (compute and flag). The BOI voluntary-overpayment allowance is now computed in real euros per property (max(10% of the monthly instalment, EUR 65 floor), resolved from the effective-dated lender profile) and emitted as the additive `overpayment_cap_allowance_eur` monthly column. Three further additive columns report the per-payment headroom, an ok / approaching / breached flag (amber trip point at 90% of the allowance, a single named constant), and a context-only lifetime cumulative. The allowance, headroom, and flag are surfaced on the per-property Summary sheet and the portfolio rollup. Engine maths byte-identical to v2.1.0: only additive columns and presentation rows changed; golden masters re-baselined once for the new column set. Tests: 171 passed, 4 skipped. Rollback v2.1.0. |
 
 
-**Since v2.2.0 (on `main`, unreleased):** `python -m tools.setup_local` plus `docs/local_data.md` and the gitignored `data/` default; baseline runs now apply the lender profile (five baseline fixtures re-baselined, `tools/rebaseline_golden.py` added); test discovery pinned to `data_sample/`; ruff config and a GitHub Actions workflow; refreshed stale doc status; engine modules reorganised (schema, monthly assembly and CLI split behind unchanged import paths, phase history moved to `docs/refactor_history.md`) with no change to any figure, column, file name or fixture and `run_engine` roughly nine times faster on the sample, plus a dev-only timing probe `tools/bench_engine.py`; the public-repo privacy scrub and audit (`docs/privacy.md`, `python -m tools.audit_public`); and the inputs reference plus preflight checker (`docs/inputs.md`, `python -m tools.doctor`); and the unified `python -m mortflow` command with `new-property` scaffolding + `templates/`, config-driven defaults for every tool, and a shared `bootstrap.bat`; and the Phase 3 schema hardening: one shared key registry (`src/engine/schema_keys.py`) used by both the loader and doctor, fail-fast unknown keys, deprecation warnings on retired legacy keys, and the bundled samples/templates scrubbed of inert and retired keys (the 2 `baseline.effective.inputs.yaml` fixtures re-baselined, no numeric output changed); plus a README "what data you bring" table and `doctor` warnings for unfilled TODO placeholders; the UX and speed pass: one-page plain-English results summary `out/start_here.html` (offline, light/dark, `docs/HTML_DESIGN_CONTRACT.md`), `mortflow open`, a numbered `run.bat` menu, plain-English error stops, the yellow-cell Excel input workbook (`mortflow workbook template|import`, auto-imported by `run`), lazy engine imports (`check` 1.8s -> 0.3s), an in-process portfolio runner, a cached pip install in `bootstrap.bat`, and the local one-window app (`python -m mortflow app`: stdlib server on 127.0.0.1 plus one self-contained page with folder setup, workbook helper, check, run and embedded results; `run.bat` menu option 5). Rollback reference remains `v2.2.0`.
+**Since v2.2.0 (on `main`, unreleased):** `python -m tools.setup_local` plus `docs/local_data.md` and the gitignored `data/` default; baseline runs now apply the lender profile (five baseline fixtures re-baselined, `tools/rebaseline_golden.py` added); test discovery pinned to `data_sample/`; ruff config and a GitHub Actions workflow; refreshed stale doc status; engine modules reorganised (schema, monthly assembly and CLI split behind unchanged import paths, phase history moved to `docs/refactor_history.md`) with no change to any figure, column, file name or fixture and `run_engine` roughly nine times faster on the sample, plus a dev-only timing probe `tools/bench_engine.py`; the public-repo privacy scrub and audit (`docs/privacy.md`, `python -m tools.audit_public`); and the inputs reference plus preflight checker (`docs/inputs.md`, `python -m tools.doctor`); and the unified `python -m mortflow` command with `new-property` scaffolding + `templates/`, config-driven defaults for every tool, and a shared `bootstrap.bat`; and the Phase 3 schema hardening: one shared key registry (`src/engine/schema_keys.py`) used by both the loader and doctor, fail-fast unknown keys, deprecation warnings on retired legacy keys, and the bundled samples/templates scrubbed of inert and retired keys (the 2 `baseline.effective.inputs.yaml` fixtures re-baselined, no numeric output changed); plus a README "what data you bring" table and `doctor` warnings for unfilled TODO placeholders; the UX and speed pass: one-page plain-English results summary `out/start_here.html` (offline, light/dark, `docs/HTML_DESIGN_CONTRACT.md`), `mortflow open`, a numbered `run.bat` menu, plain-English error stops, the yellow-cell Excel input workbook (`mortflow workbook template|import`, auto-imported by `run`), lazy engine imports (`check` 1.8s -> 0.3s), an in-process portfolio runner, a cached pip install in `bootstrap.bat`, and the local one-window app (`python -m mortflow app`: stdlib server on 127.0.0.1 plus one self-contained page with folder setup, workbook helper, check, run and embedded results; `run.bat` menu option 5); and the appification pass: app-window launch (Edge/Chrome/Opera `--app`, fallback to the default browser), background run job with a live stage trail, elapsed time and Stop run, `Files and schedules` list per property with Open / Copy path / Show in folder, a `Workbook changed` status, and the paper-and-ink app shell (`docs/APP_DESIGN_NOTES.md`). Rollback reference remains `v2.2.0`.
 
 ---
 
