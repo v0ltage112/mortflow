@@ -15,9 +15,12 @@ Resolution precedence, highest priority first:
 The defaults mean a fresh clone runs on the bundled sample data with zero
 configuration. To use your own data, either drop it into the git-ignored
 ``<repo_root>/data`` folder, or run ``python -m tools.setup_local`` to write
-``paths.local.yaml`` (see docs/local_data.md). A configured folder that does
-not exist is ignored with a message on stderr, so a stale override never
-blocks a valid one and never redirects a run in silence.
+``paths.local.yaml`` (see docs/local_data.md). A configured data folder that
+does not exist is ignored with a message on stderr, so a stale override never
+blocks a valid one and never redirects a run in silence. A configured output
+folder is honoured even when it does not exist yet: deleting the output folder
+is normal, so the next run recreates it at the configured path (with a short
+note on stderr).
 """
 
 from __future__ import annotations
@@ -116,15 +119,18 @@ def _resolve_path(
     local_value: str | None,
     default: Path,
     default_label: str,
+    *,
+    must_exist: bool = True,
 ) -> tuple[Path, str]:
     """Resolve a path and report which source supplied it.
 
     Explicit CLI values always win. Environment settings and the local YAML
-    override are only used when they point to an existing location; otherwise
-    the loader falls back to the next source and, finally, the built-in
-    default. That keeps a stale override from blocking a valid local config.
-    A configured location that does not exist is reported on stderr, so the
-    fallback never happens in silence.
+    override are used next. For the data folder a configured location must
+    exist; otherwise it is ignored with a message on stderr and the next source
+    is tried, so a stale override never blocks a valid one. For the output
+    folder (``must_exist=False``) a configured location is honoured even when it
+    is missing: deleting the output folder is normal clean-up, so the run
+    recreates it there instead of silently writing somewhere else.
 
     Returns ``(resolved path, source label)``.
     """
@@ -140,6 +146,13 @@ def _resolve_path(
             continue
         path = Path(candidate).expanduser()
         if path.exists():
+            return path.resolve(), label
+        if not must_exist:
+            print(
+                f"[paths] {label} points to {path}, which does not exist yet; "
+                "using it anyway (it will be created)",
+                file=sys.stderr,
+            )
             return path.resolve(), label
         # Ignored rather than used: say so, so a typo or a moved folder is
         # visible instead of quietly falling back to something else.
@@ -179,19 +192,28 @@ def resolve_data_dir(cli: str | None = None) -> Path:
 def resolve_out_dir_with_source(cli: str | None = None) -> tuple[Path, str]:
     """Resolve the output directory and report which source supplied it.
 
-    Precedence: cli > existing MORTGAGE_OUT_DIR > existing paths.local.yaml
-    'out_dir' > ``<repo_root>/out``. The source label names the winning source.
+    Precedence: cli > MORTGAGE_OUT_DIR > paths.local.yaml 'out_dir' >
+    ``<repo_root>/out``. The source label names the winning source. A configured
+    output folder is honoured even when it does not exist yet: tools create it
+    on the next run, so deleting the output folder is safe.
     """
     local = _load_local_paths()
-    return _resolve_path(cli, _OUT_DIR_ENV, local.get("out_dir"), _repo_root() / "out", "in-repo out folder")
+    return _resolve_path(
+        cli,
+        _OUT_DIR_ENV,
+        local.get("out_dir"),
+        _repo_root() / "out",
+        "in-repo out folder",
+        must_exist=False,
+    )
 
 
 def resolve_out_dir(cli: str | None = None) -> Path:
     """Resolve the output directory as an absolute path.
 
-    Precedence: cli > existing MORTGAGE_OUT_DIR > existing paths.local.yaml
-    'out_dir' > <repo_root>/out. A configured output folder must exist to be
-    used; ``tools.setup_local`` creates it for you.
+    Precedence: cli > MORTGAGE_OUT_DIR > paths.local.yaml 'out_dir' >
+    <repo_root>/out. A configured output folder is used even if it does not
+    exist yet; the run creates it again.
     """
     return resolve_out_dir_with_source(cli)[0]
 

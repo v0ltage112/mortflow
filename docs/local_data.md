@@ -63,9 +63,11 @@ Pick one. Highest priority first:
 
 The resolver's order is: command-line flag, then environment variable, then
 `paths.local.yaml`, then the repo default (`data/` when it holds a
-`portfolio.yaml`, otherwise `data_sample`). A configured folder that does not
-exist is ignored, with a message on stderr, rather than used. That keeps a
+`portfolio.yaml`, otherwise `data_sample`). A configured data folder that does
+not exist is ignored, with a message on stderr, rather than used — that keeps a
 stale setting from blocking a good one and from redirecting a run in silence.
+A configured output folder is different: it is used even when missing, so
+deleting the output folder is safe (the next run recreates it at the same path).
 
 ## Running
 

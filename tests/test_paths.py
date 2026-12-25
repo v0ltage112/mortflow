@@ -52,19 +52,41 @@ def test_env_used_when_no_cli_out_dir(tmp_path, monkeypatch):
     assert resolve_out_dir().resolve() == tmp_path.resolve()
 
 
-def test_missing_env_override_falls_back_to_local_paths(monkeypatch, tmp_path):
-    """A stale env override should not block a valid local-path override."""
+def test_missing_env_data_override_falls_back_to_local_paths(monkeypatch, tmp_path):
+    """A stale data-dir override should not block a valid local-path override."""
     local_data = tmp_path / "local-data"
-    local_out = tmp_path / "local-out"
     local_data.mkdir()
-    local_out.mkdir()
 
     monkeypatch.setenv("MORTGAGE_DATA_DIR", str(tmp_path / "missing"))
-    monkeypatch.setenv("MORTGAGE_OUT_DIR", str(tmp_path / "missing-out"))
-    monkeypatch.setattr("src.paths._load_local_paths", lambda: {"data_dir": str(local_data), "out_dir": str(local_out)})
+    monkeypatch.setattr("src.paths._load_local_paths", lambda: {"data_dir": str(local_data)})
 
     assert resolve_data_dir().resolve() == local_data.resolve()
-    assert resolve_out_dir().resolve() == local_out.resolve()
+
+
+def test_missing_configured_out_dir_is_honoured_and_recreated(tmp_path, monkeypatch, capsys):
+    """Deleting the output folder is normal: the configured path is still used."""
+    deleted_out = tmp_path / "out-deleted-by-hand"
+    monkeypatch.setenv("MORTGAGE_OUT_DIR", str(deleted_out))
+    monkeypatch.setattr("src.paths._load_local_paths", lambda: {})
+
+    resolved, source = resolve_out_dir_with_source()
+
+    assert resolved.resolve() == deleted_out.resolve()
+    assert "MORTGAGE_OUT_DIR" in source
+    assert "does not exist yet" in capsys.readouterr().err
+
+
+def test_deleted_paths_local_out_dir_still_resolves(tmp_path, monkeypatch, capsys):
+    """A paths.local.yaml output folder that was deleted still wins."""
+    deleted_out = tmp_path / "drive" / "out"
+    monkeypatch.delenv("MORTGAGE_OUT_DIR", raising=False)
+    monkeypatch.setattr("src.paths._load_local_paths", lambda: {"out_dir": str(deleted_out)})
+
+    resolved, source = resolve_out_dir_with_source()
+
+    assert resolved.resolve() == deleted_out.resolve()
+    assert source == "paths.local.yaml"
+    assert "will be created" in capsys.readouterr().err
 
 
 def test_cli_overrides_env_data_dir(tmp_path, monkeypatch):

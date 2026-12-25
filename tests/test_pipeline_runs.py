@@ -618,6 +618,21 @@ def test_legacy_output_locations_are_cleaned_on_the_next_run(tmp_path, monkeypat
     assert (out_root / "property-a" / "baseline" / "baseline_kpis.xlsx").is_file()
 
 
+def test_deleted_output_folder_is_recreated_at_the_configured_path(tmp_path, monkeypatch):
+    """A configured out folder deleted by hand is recreated, not silently moved."""
+    monkeypatch.chdir(REPO_ROOT)
+    portfolio_path = _write_portfolio(tmp_path / "portfolio.yaml", [_sample_entry("Property A")])
+    deleted_out = tmp_path / "drive" / "out"  # deleted by hand: does not exist
+    monkeypatch.setenv("MORTGAGE_OUT_DIR", str(deleted_out))
+
+    code = pipeline.main(["--portfolio", str(portfolio_path)])
+
+    assert code == 0
+    assert (deleted_out / "portfolio" / "portfolio_summary.xlsx").is_file()
+    assert (deleted_out / "property-a" / "property-a_model.xlsx").is_file()
+    assert (deleted_out / "start_here.html").is_file()
+
+
 def test_slug_falls_back_to_name_then_property():
     """An entry's out_dir wins; otherwise the name is slugified, falling back to 'property'."""
     assert pipeline._slug({"name": "Property A"}) == "property-a"

@@ -180,8 +180,8 @@ def configure(data_dir: Path, out_dir: Path) -> int:
             print(f"  - {problem}", file=sys.stderr)
         return 1
 
-    # The resolver only uses a configured output folder once it exists, so the
-    # setup tool creates it (the first run would create it anyway).
+    # The setup tool creates the output folder straight away so it is visible in
+    # Explorer; the resolver would also recreate it on the next run if deleted.
     out_dir.mkdir(parents=True, exist_ok=True)
     target = write_local_paths(data_dir, out_dir)
 

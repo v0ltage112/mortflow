@@ -12,6 +12,8 @@ set "MORTGAGE_OUT_DIR="
 
 for /f "delims=" %%i in ('python tools\_resolve.py data') do set "DATA_DIR=%%i"
 for /f "delims=" %%i in ('python tools\_resolve.py out') do set "OUT_DIR=%%i"
+REM Deleting the output folder is fine: recreate it at the configured path.
+if not exist "%OUT_DIR%" mkdir "%OUT_DIR%" >nul 2>&1
 
 :menu
 echo.
@@ -30,12 +32,17 @@ echo   6. Exit
 echo.
 set "choice="
 set /p "choice=Type a number and press Enter: "
+if not defined choice (
+  echo Please type a number from 1 to 6, then press Enter.
+  goto menu
+)
 if "%choice%"=="1" goto check
 if "%choice%"=="2" goto run
 if "%choice%"=="3" goto open
 if "%choice%"=="4" goto setup
 if "%choice%"=="5" goto app
 if "%choice%"=="6" goto end
+echo Please type a number from 1 to 6.
 goto menu
 
 :check
@@ -56,7 +63,14 @@ if not exist "%DATA_DIR%\portfolio.yaml" (
   echo Use option 4 to set up your data folder.
   goto menu
 )
+echo.
+echo Running mortflow for: %DATA_DIR%
+echo Writing results to:   %OUT_DIR%
+echo This can take a minute on a full portfolio. Leave this window open...
+echo.
 python -m mortflow run --portfolio "%DATA_DIR%\portfolio.yaml" --out "%OUT_DIR%" || goto :err
+echo.
+echo Done. Results are in: %OUT_DIR%
 if exist "%OUT_DIR%\start_here.html" start "" "%OUT_DIR%\start_here.html"
 goto menu
 
