@@ -25,7 +25,8 @@ echo   1. Check my files        (lists anything missing or wrong)
 echo   2. Run mortflow          (updates all properties)
 echo   3. Open the last summary
 echo   4. Set up my data folder
-echo   5. Exit
+echo   5. Open the one-window app (folders, workbook, check, run, results)
+echo   6. Exit
 echo.
 set "choice="
 set /p "choice=Type a number and press Enter: "
@@ -33,7 +34,8 @@ if "%choice%"=="1" goto check
 if "%choice%"=="2" goto run
 if "%choice%"=="3" goto open
 if "%choice%"=="4" goto setup
-if "%choice%"=="5" goto end
+if "%choice%"=="5" goto app
+if "%choice%"=="6" goto end
 goto menu
 
 :check
@@ -70,6 +72,10 @@ goto menu
 
 :setup
 python -m mortflow setup
+goto menu
+
+:app
+python -m mortflow app
 goto menu
 
 :end

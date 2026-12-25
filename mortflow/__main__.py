@@ -16,6 +16,8 @@ Usage
     python -m mortflow new-property --name "Flat 2" --kind investment
     python -m mortflow baseline --strict-baseline
     python -m mortflow run
+    python -m mortflow open
+    python -m mortflow app
     python -m mortflow audit
 """
 from __future__ import annotations
@@ -34,6 +36,7 @@ _COMMANDS: Dict[str, Tuple[str, str]] = {
     "baseline": ("tools.baseline", "Build contract-only baseline schedules"),
     "run": ("tools.pipeline", "Run the whole pipeline (baseline, portfolio, run record)"),
     "open": ("tools.open_results", "Open the latest results page (start_here.html)"),
+    "app": ("tools.app", "Open the one-window app in your browser (this PC only)"),
     "audit": ("tools.audit_public", "Audit tracked files for private paths and identifiers"),
 }
 
