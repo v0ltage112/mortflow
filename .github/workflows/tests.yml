@@ -16,6 +16,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Audit the tracked tree for private data
+        # Fails if a private path (data/, out/, _private/, *.local.yaml) or an
+        # identifier-shaped value (retired property codename, Eircode, IBAN) is
+        # tracked. See docs/privacy.md; the guard is tools/audit_public.py.
+        run: python -m tools.audit_public
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"

@@ -26,7 +26,7 @@ list, and the per-property CSV and effective-inputs tests are parametrised over
 every locked scope. Enabling Property B also changes the portfolio rollup, so
 `portfolio_summary.csv` is re-baselined alongside the new `property-b` fixtures.
 
-Phase 11 / S2 note: Property C (Property C, owned outright) is added as a
+Phase 11 / S2 note: Property C (owned outright) is added as a
 valuation-only scope. It has no mortgage, so it emits neither the baseline nor
 the loan/reconcile/tax CSVs; its single locked output is the value-over-time
 `valuation_schedule.csv`. The effective-inputs YAML lock therefore applies only

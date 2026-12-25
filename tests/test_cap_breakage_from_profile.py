@@ -15,7 +15,7 @@ replacement by profile-derived resolvers:
 
 Phase 12 / S1 note: the overpayment-cap allowance is no longer reference-only.
 The daily loop now emits it as the additive ``overpayment_cap_allowance_eur``
-monthly column, so these tests also lock the real per-contract euro figures
+monthly column, so these tests also lock the per-contract euro figures
 (Property A A1 212.34; Property B B2 143.39 stepping to B3 182.38 at the refix) and
 that ``build_monthly_schedule`` surfaces the column, carrying a null where the
 allowance is unresolvable. The additive column moves the golden fixtures by
@@ -131,15 +131,15 @@ def test_cap_allowance_none_when_unresolvable():
     assert overpayment_cap_for_contract(prof, open_contract) is None
 
 
-# ----------------- overpayment cap: real per-contract euro figures -----------
+# ----------------- overpayment cap: per-contract euro figures ---------------
 # Phase 12 / S1: the allowance is now an emitted output number, so lock the
-# real Property A and Property B figures and the step at the Property B refix.
+# Property A and Property B figures and the step at the Property B refix.
 
-def test_cap_allowance_real_property_a_contract():
+def test_cap_allowance_property_a_contract():
     """Property A A1: 10% of the EUR 2123.44 instalment gives the EUR 212.34 allowance."""
     prof = _sample_profile()
     property_a_a1 = Contract(
-        id="property_a-a1",
+        id="property-a-a1",
         start_date=date(2024, 3, 26),
         end_date=date(2028, 3, 26),
         rate=0.0365,
@@ -153,20 +153,20 @@ def test_cap_allowance_real_property_a_contract():
 def test_cap_allowance_tracks_property_b_refix():
     """Property B B2 -> B3: the allowance follows the active contract's instalment.
 
-    REVIEW-006: the instalments and expected allowances are the real Property B
+    REVIEW-006: the instalments and expected allowances are the Property B
     sample figures (data_sample/property_b/inputs.sample.yaml), so this test
     locks the actual data rather than synthetic values.
     """
     prof = _sample_profile()
     property_b_b2 = Contract(
-        id="property_b-b2",
+        id="property-b-b2",
         start_date=date(2022, 6, 23),
         end_date=date(2026, 6, 23),
         rate=0.0190,
         instalment=1218.82,
     )
     property_b_b3 = Contract(
-        id="property_b-b3",
+        id="property-b-b3",
         start_date=date(2026, 6, 24),
         end_date=date(2030, 6, 23),
         rate=0.0310,

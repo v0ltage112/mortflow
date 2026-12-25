@@ -114,10 +114,10 @@ def test_flag_negative_allowance_follows_the_same_rule():
     assert overpayment_cap_flag(1.0, -5.0) == OVERPAYMENT_CAP_FLAG_BREACHED
 
 
-# --------------------------- flag: real Property A figure ------------------------
+# --------------------------- flag: Property A figure -------------------------
 
-def test_flag_real_property_a_allowance_boundaries():
-    """The real Property A allowance (EUR 212.34) flags at the expected points."""
+def test_flag_property_a_allowance_boundaries():
+    """The Property A allowance (EUR 212.34) flags at the expected points."""
     allowance = 212.34
     assert overpayment_cap_flag(200.0, allowance) == OVERPAYMENT_CAP_FLAG_APPROACHING
     assert overpayment_cap_flag(212.34, allowance) == OVERPAYMENT_CAP_FLAG_APPROACHING

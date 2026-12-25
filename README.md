@@ -39,7 +39,7 @@ mortflow/
 │   └── lenders/                # Sample lender profile (committed, illustrative)
 │       └── sample_lender.yaml
 ├── data/                       # Your real data (gitignored; the default data folder when it holds portfolio.yaml)
-├── docs/                       # Technical docs (local_data.md, pipeline_runs.md, refactor_history.md and the model docs)
+├── docs/                       # Technical docs (local_data.md, privacy.md, pipeline_runs.md, refactor_history.md and the model docs)
 ├── src/
 │   ├── engine/                 # Core daily ACT/365 engine package
 │   │   ├── __init__.py         # Re-export facade: the public API (run_engine, loaders, dataclasses)
@@ -67,6 +67,7 @@ mortflow/
 │   └── tax.py                  # Tenancy loader + Form 11 logic
 ├── tools/
 │   ├── _resolve.py             # Tiny shim: prints the resolved data/out folder for the .bat files
+│   ├── audit_public.py         # Public-repo privacy guard (tracked paths + identifiers)
 │   ├── baseline.py             # Baseline builder (portfolio or single)
 │   ├── bench_engine.py         # Dev-only timing probe for load + simulation
 │   ├── pipeline.py             # Ordered pipeline (baseline then portfolio) + run record
@@ -252,7 +253,7 @@ The pytest suite covers reconciliation tolerances, interest accrual, valuation b
 ```bash
 python -m pytest
 ```
-Expected: **297 passed, 0 skipped, 0 failed**.
+Expected: **301 passed, 0 skipped, 0 failed**.
 
 The parametrised behaviour tests always run against the bundled `data_sample/` folder, whatever a local `paths.local.yaml` points to; set `MORTGAGE_TEST_DATA_DIR` to run them against another data folder on purpose. The golden master (`tests/fixtures/golden/`) and the characterisation tests stay pinned to the sample either way. After an intentional change that moves locked outputs, re-capture the fixtures with `python -m tools.rebaseline_golden` (dry run) and `--apply`.
 
@@ -264,7 +265,7 @@ python -m coverage combine
 python -m coverage report -m
 ```
 
-Lint with the dev dependency `ruff`: `ruff check .`. The GitHub Actions workflow (`.github/workflows/tests.yml`) runs the lint and the suite on every push to `main` and on pull requests, and prints the coverage report (informational; no threshold gate).
+Lint with the dev dependency `ruff`: `ruff check .`. The GitHub Actions workflow (`.github/workflows/tests.yml`) runs the public-repo privacy audit (`python -m tools.audit_public`), the lint and the suite on every push to `main` and on pull requests, and prints the coverage report (informational; no threshold gate). The audit fails the build if a private path (`data/`, `out/`, `_private/`, `*.local.yaml`) or an identifier-shaped value (a retired property codename, an Eircode, an IBAN) is tracked; see `docs/privacy.md`.
 
 Run the tests after dependency updates or when you change the engine/tax logic to ensure both the financial maths and tax outputs stay within contract tolerances.
 
@@ -300,7 +301,7 @@ The occupancy ratio comes from the tenancy dates (days let, plus gaps between te
 | v1.8.0 | 2026-06-29 | Overpayment attribution. Each monthly payment now splits into contractual, overpayment, lump, and an explicit Difference residual, driven by agreed terms rather than the merge flag. Conserved quantities (total paid, interest, principal, balance, payoff) byte-identical to v1.7.0; only the attribution columns are new, renamed, or reordered. Legacy payment_amount and extra_amount columns retired; portfolio KPIs report total_contractual / total_overpayment / total_difference and the next-payment figure reports the contractual instalment. Golden master re-baselined to the new column set. |
 | v1.9.0 | 2026-06-30 | Output deliverables. Each property now gets its own `<slug>_model.xlsx` workbook (Summary sheet first, plus a Valuation sheet and the Phase 7 attribution-split totals), every CSV is demoted into a `csv/` subfolder behind an `output.csv_subdir` knob, and the top-level `portfolio_summary.xlsx` rollup is rebuilt to surface the attribution columns, the Section 97 tax-deductible interest, and an explicit `as_of_date` snapshot date. Engine maths byte-identical to v1.8.0: only the output file shape moved, no figure changed. Golden master re-baselined to the new file set and paths. |
 | v2.0.0 | 2026-07-06 | Contract schema redesign + Inputs formalisation. The month-number rate model (rate_blocks, contractual_ladder, overpay_rules, the scalar overpayment_cap_pct, strategy_at_refix, and bank.payment_holidays) is replaced by a date-based contracts array that separates loan-level facts (one drawdown of new money) from contract-level facts (a sequence of rate agreements), resolved against an effective-dated per-lender profile (committed data/lenders/sample_lender.yaml, git-ignored boi.local.yaml) for the overpayment cap, the breakage reference, the day-count, and the payment-date convention. Inputs becomes a frozen dataclass with .copy() / .clone() for safe scenario cloning. The projected payment-date convention moves from a day-of-month clamp to Modified Following on an Irish business-day calendar, the one deliberate behaviour change, so projected future payment dates shift and the golden master was re-baselined; every conserved quantity through the refactor stayed byte-identical. Overpayment cap is max(10% of the monthly instalment, EUR 65 floor). Tests: 127 passed, 2 skipped. Rollback v1.9.0. |
-| v2.1.0 | 2026-07-16 | Activation of all three properties on real data + portfolio manifest refactor. Property B (Property B, primary residence: mortgage on, tax off) and Property C (Property C, owned-outright: valuation-only, PKR) join Property A (Property A, investment), all on the date-based contract schema from v2.0.0. tools/portfolio.py becomes a thin orchestrator that auto-discovers enabled properties from portfolio.yaml, so adding or toggling a property is a config-only change with no code edit. The rollup is now currency-aware: every property carries a currency and native_value, a new portfolio_totals_by_currency.csv plus a matching workbook sheet report value per currency, and a non-euro property is never summed into the euro aggregate (Property C shows on its own PKR row). Valuation-only inputs settle on canonical base_value + base_date (value / start kept as aliases) with an optional reference-only cost_basis_value / cost_basis_note. Engine maths byte-identical to v2.0.0: only data activation, the runner, and the rollup columns changed; golden masters re-baselined across A, B, and C in one consistent pass. Tests: 168 passed, 4 skipped. Rollback v2.0.0. |
+| v2.1.0 | 2026-07-16 | Activation of all three properties + portfolio manifest refactor. Property B (primary residence: mortgage on, tax off) and Property C (owned-outright: valuation-only, PKR) join Property A (investment), all on the date-based contract schema from v2.0.0. tools/portfolio.py becomes a thin orchestrator that auto-discovers enabled properties from portfolio.yaml, so adding or toggling a property is a config-only change with no code edit. The rollup is now currency-aware: every property carries a currency and native_value, a new portfolio_totals_by_currency.csv plus a matching workbook sheet report value per currency, and a non-euro property is never summed into the euro aggregate (Property C shows on its own PKR row). Valuation-only inputs settle on canonical base_value + base_date (value / start kept as aliases) with an optional reference-only cost_basis_value / cost_basis_note. Engine maths byte-identical to v2.0.0: only data activation, the runner, and the rollup columns changed; golden masters re-baselined across A, B, and C in one consistent pass. Tests: 168 passed, 4 skipped. Rollback v2.0.0. |
 | v2.2.0 | 2026-07-17 | Overpayment cap (compute and flag). The BOI voluntary-overpayment allowance is now computed in real euros per property (max(10% of the monthly instalment, EUR 65 floor), resolved from the effective-dated lender profile) and emitted as the additive `overpayment_cap_allowance_eur` monthly column. Three further additive columns report the per-payment headroom, an ok / approaching / breached flag (amber trip point at 90% of the allowance, a single named constant), and a context-only lifetime cumulative. The allowance, headroom, and flag are surfaced on the per-property Summary sheet and the portfolio rollup. Engine maths byte-identical to v2.1.0: only additive columns and presentation rows changed; golden masters re-baselined once for the new column set. Tests: 171 passed, 4 skipped. Rollback v2.1.0. |
 
 

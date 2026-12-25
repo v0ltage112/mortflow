@@ -1,5 +1,5 @@
 # data_sample/property_b/inputs.sample.yaml
-# Sample primary residence (Property B role) - an owner-occupied home with a
+# Sample primary residence - an owner-occupied home with a
 # mortgage that refixed once. Mortgage on, rental tax OFF (you do not pay income
 # tax on the home you live in), valuation on.
 #
@@ -77,14 +77,14 @@ bank:
   interest_posting_rule: actual_or_eom      # Use actual date when provided, else EOM
 
 # --- Reconciliation tolerance / bank snapshots ---
-# The committed sample ships an anonymised real bank feed (see actuals.sample.csv)
-# plus one snapshot, so the golden also locks the reconcile path. Every euro figure
-# is anonymised on the same single factor as the loan amounts. Real reconciliation
-# still runs off the git-ignored data/property_b/ real feed.
+# The committed sample ships a representative bank feed (see actuals.sample.csv)
+# plus one snapshot, so the golden also locks the reconcile path. Every euro
+# figure is an anonymised representative amount. Real reconciliation still runs
+# off the git-ignored data/property_b/ real feed.
 reconcile:
   ok_abs_eur: 300.00                # rows are OK if |model - bank| <= EUR 300
   snapshots:
-    - { date: 2025-12-31, balance: 345976.38 }   # anonymised bank balance (same factor as the feed)
+    - { date: 2025-12-31, balance: 345976.38 }   # anonymised bank balance
 
 # --- Optional, output knobs ---
 output:

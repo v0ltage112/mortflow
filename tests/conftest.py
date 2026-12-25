@@ -21,7 +21,7 @@ If something goes wrong
 * Import errors - ensure the repo root was injected into ``sys.path`` (handled
   near the top of this file).
 
-Phase 11 / S2 note: Property C (Property C, owned outright, PKR) is a
+Phase 11 / S2 note: Property C (owned outright, PKR) is a
 valuation-only property with no bank actuals. The shared ``case`` fixture below
 feeds the mortgage, reconcile, and tax tests, which need a bank feed, so C is
 excluded from discovery. Before this change, ``_load_cases`` read
@@ -129,7 +129,7 @@ def _load_cases(prop_filters: List[str]) -> List[Case]:
     self-contained and relocatable (P2/S2).
 
     P11/S2: valuation-only properties (owned outright, no bank actuals, such as
-    Property C C in PKR) are skipped. The ``case`` fixture feeds mortgage,
+    Property C in PKR) are skipped. The ``case`` fixture feeds mortgage,
     reconcile, and tax tests that need a bank feed, and a no-actuals property
     would also raise KeyError on ``p["actuals"]`` here.
     """

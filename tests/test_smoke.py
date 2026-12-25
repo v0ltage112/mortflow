@@ -10,8 +10,8 @@ Phase 11 / S2 note
 Two checks here were pinned to properties that carry a specific configuration
 the Property A sample happens to have: a Mar-Jul 2024 interest-only payment holiday,
 and a month-end tolerance that assumed every checked month's bank posting lines
-up cleanly. Enabling the real residences (Property B / Property B, Property C /
-Property C) in the behavioural matrix surfaced both as property-specific gaps
+up cleanly. Enabling the other residences (Property B, Property C) in the
+behavioural matrix surfaced both as property-specific gaps
 rather than genuine regressions:
 
 - Property B has no interest-only holiday at all, so a hardcoded Mar-Jul 2024
@@ -19,7 +19,7 @@ rather than genuine regressions:
   whichever interest-only holiday windows a property actually declares (via
   ``Inputs.payment_holidays``), driven off the bundled Property A sample (the
   one property that declares a break) so it never skips on sample data.
-- Property B's real bank statement shows a single isolated EUR 647.66 month-end
+- Property B's bank statement shows a single isolated EUR 647.66 month-end
   gap in 2025-06 that reverses the very next month (a bank interest-posting
   timing blip, not a persistent divergence). ``test_month_end_diffs_within_300``
   now excuses a month only when it exceeds the tolerance and the very next

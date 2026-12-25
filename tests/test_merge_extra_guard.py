@@ -11,7 +11,7 @@ duplicate "Extra" entries or lose projected extras when actuals are missing.
 Phase 11 / S2 note
 ------------------
 Property A converted to the date-based contracts schema in Phase 10 / S2, and
-every real residence (Property B / Property B, Property C / Property C) uses that
+every residence in the sample (Property B, Property C) uses that
 schema natively. A contracts-based property's recurring standing overpayment is
 read from each contract's own ``standing_overpayment`` window; ``month_tables``
 in ``src/engine/monthly.py`` reads the legacy ``overpay_rules`` only when a
@@ -21,7 +21,7 @@ the moment it converted. The guard kept "passing" only because Property A's
 real contract-level standing overpayment happens to also be EUR 200 from month
 17, so the hardcoded expectation matched the property's own real figure by
 coincidence rather than the injection actually taking effect. That went
-unnoticed until Property B, whose real standing overpayment is EUR 140, entered
+unnoticed until Property B, whose standing overpayment is EUR 140, entered
 the behavioural matrix in Phase 11 / S2 and exposed the EUR 60 gap. The three
 tests below now build their probe scenario through
 ``_probe_overpayment_inputs``, which injects the amount through whichever
