@@ -4,19 +4,22 @@
 Finance-readable summary
 ------------------------
 Starts a tiny web server on this machine only (127.0.0.1, never the network),
-opens your normal browser, and shows one page with: your folders, the Excel
-workbook helper, a Check button, a Run button and the plain-English results.
-Nothing is hosted anywhere; close the command window or press Ctrl+C to stop.
+opens a window (an Edge/Chrome app window when one is installed, else your
+usual browser) and shows one page: your folders, the Excel workbook helper, a
+Check button, a Run button with live progress, the plain-English results and a
+list of every schedule file with Open and Copy path buttons. Nothing is hosted
+anywhere; close the window or press Ctrl+C to stop.
 
 Technical summary
 -----------------
 Stdlib ``ThreadingHTTPServer`` + ``BaseHTTPRequestHandler`` only; no third-party
-web dependency. JSON endpoints: GET /api/status; POST /api/setup,
-/api/workbook-template, /api/check, /api/run, /api/open. GET / serves
-``tools/app_page.html``; GET /results/<path> serves files under the output
-folder only (resolved-path containment check). Every action reuses the existing
-tools (setup_local, doctor, workbook, pipeline), so the app adds no business
-logic and no number can differ from a normal run.
+web dependency. JSON endpoints: GET /api/status, /api/results, /api/run/status;
+POST /api/setup, /api/workbook-template, /api/check, /api/run (starts a
+background job), /api/run/stop, /api/open. GET / serves ``tools/app_page.html``;
+GET /results/<path> serves files under the output folder only (resolved-path
+containment check). Every action reuses the existing tools (setup_local, doctor,
+workbook, pipeline), so the app adds no business logic and no number can differ
+from a normal run.
 """
 from __future__ import annotations
 
@@ -25,13 +28,16 @@ import contextlib
 import io
 import json
 import mimetypes
+import os
+import shutil
 import subprocess
 import sys
 import threading
+import time
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Any, Dict, Optional, Sequence, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 from urllib.parse import unquote
 
 # Make the repo root importable when run as `python tools/app.py`.
@@ -66,6 +72,14 @@ def _status() -> Dict[str, Any]:
             ]
         except yaml.YAMLError:
             properties = []
+    workbook = data_dir / XLSX_NAME
+    page = out_dir / "start_here.html"
+    results_ready = page.is_file()
+    workbook_newer = bool(
+        workbook.is_file()
+        and results_ready
+        and workbook.stat().st_mtime > page.stat().st_mtime
+    )
     return {
         "data_folder": str(data_dir),
         "data_source": data_source,
@@ -73,8 +87,10 @@ def _status() -> Dict[str, Any]:
         "out_source": out_source,
         "is_sample": data_dir.resolve() == _SAMPLE_DATA_DIR,
         "portfolio_exists": portfolio.is_file(),
-        "workbook_exists": (data_dir / XLSX_NAME).is_file(),
-        "results_ready": (out_dir / "start_here.html").is_file(),
+        "workbook_exists": workbook.is_file(),
+        "results_ready": results_ready,
+        "workbook_newer_than_results": workbook_newer,
+        "out_exists": out_dir.is_dir(),
         "properties": properties,
     }
 
@@ -147,24 +163,126 @@ def _workbook_template(force: bool = False) -> Dict[str, Any]:
     return {"ok": True, "detail": f"wrote {target}"}
 
 
-def _run(dry_run: bool = False) -> Dict[str, Any]:
-    """Run the pipeline as a child process and return its exit code and log."""
+# ------------------------------ run job ---------------------------------------
+
+_JOB_LOCK = threading.Lock()
+_JOB: Dict[str, Any] = {
+    "running": False, "ok": None, "returncode": None, "log": "",
+    "stopped": False, "started": None, "process": None, "error": None,
+}
+_MAX_LOG_LINES = 2000
+
+
+def _job_status() -> Dict[str, Any]:
+    """Return the current (or last) run job: state, elapsed time and log tail."""
+    with _JOB_LOCK:
+        elapsed = time.time() - _JOB["started"] if _JOB["started"] else 0.0
+        payload: Dict[str, Any] = {
+            "running": _JOB["running"],
+            "ok": _JOB["ok"],
+            "returncode": _JOB["returncode"],
+            "stopped": _JOB["stopped"],
+            "elapsed": round(elapsed, 1),
+            "log": _JOB["log"][-20000:],
+        }
+        if _JOB.get("error"):
+            payload["error"] = _JOB["error"]
+        return payload
+
+
+def _start_run(dry_run: bool = False) -> Dict[str, Any]:
+    """Start the pipeline as a background job; one run at a time."""
+    with _JOB_LOCK:
+        if _JOB["running"]:
+            return {"started": False, "detail": "A run is already going."}
+        _JOB.update({
+            "running": True, "ok": None, "returncode": None, "log": "",
+            "stopped": False, "started": time.time(), "process": None, "error": None,
+        })
     command = [sys.executable, "-m", "tools.pipeline"]
     if dry_run:
         command.append("--dry-run")
-    result = subprocess.run(
-        command, cwd=str(_REPO_ROOT), capture_output=True, text=True, timeout=900
-    )
-    log = (result.stdout or "") + (result.stderr or "")
-    return {
-        "ok": result.returncode == 0,
-        "returncode": result.returncode,
-        "log": log[-6000:],
-    }
+    threading.Thread(target=_run_job, args=(command,), daemon=True).start()
+    return {"started": True}
 
 
-def _open_target(target: str) -> Dict[str, Any]:
-    """Open the data folder, output folder, workbook or results page on this PC."""
+def _run_job(command: List[str]) -> None:
+    """Run the pipeline child, stream its output into the job log, record result."""
+    try:
+        process = subprocess.Popen(
+            command, cwd=str(_REPO_ROOT), stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT, text=True, bufsize=1,
+        )
+        with _JOB_LOCK:
+            _JOB["process"] = process
+        lines: List[str] = []
+        assert process.stdout is not None
+        for line in process.stdout:
+            lines.append(line)
+            if len(lines) > _MAX_LOG_LINES:
+                lines = lines[-_MAX_LOG_LINES:]
+            with _JOB_LOCK:
+                _JOB["log"] = "".join(lines)
+        code = process.wait()
+        with _JOB_LOCK:
+            _JOB.update({
+                "running": False, "returncode": code,
+                "ok": code == 0 and not _JOB["stopped"], "process": None,
+            })
+    except Exception as exc:  # spawn trouble: report through the job, not a 500
+        with _JOB_LOCK:
+            _JOB.update({
+                "running": False, "ok": False, "returncode": -1,
+                "process": None, "error": str(exc),
+            })
+
+
+def _terminate_process(process: subprocess.Popen) -> None:
+    """Stop the job and any stage tools it started (process tree on Windows)."""
+    if sys.platform.startswith("win"):
+        subprocess.run(
+            ["taskkill", "/PID", str(process.pid), "/T", "/F"],
+            capture_output=True, check=False,
+        )
+        return
+    process.terminate()
+
+
+def _stop_run() -> Dict[str, Any]:
+    """Ask the running job's process to stop (the app's Stop button)."""
+    with _JOB_LOCK:
+        process = _JOB.get("process")
+        if not _JOB["running"] or process is None:
+            return {"ok": False, "detail": "No run is going."}
+        _JOB["stopped"] = True
+    try:
+        _terminate_process(process)
+    except OSError:
+        pass
+    return {"ok": True}
+
+
+def _resolve_out_file(rel: str, out_dir: Path) -> Optional[Path]:
+    """Resolve a path inside the output folder; None when it escapes it."""
+    target = (out_dir / unquote(rel).lstrip("/")).resolve()
+    try:
+        target.relative_to(out_dir.resolve())
+    except ValueError:
+        return None
+    return target
+
+
+def _reveal_path(path: Path) -> None:
+    """Show a file in the system file manager (Explorer selects it on Windows)."""
+    path = Path(path)
+    if sys.platform.startswith("win"):
+        subprocess.Popen(["explorer", "/select,", str(path)])
+        return
+    _open_path(path.parent)
+
+
+def _open_target(target: str, rel_path: str = "") -> Dict[str, Any]:
+    """Open a folder, workbook, results page or one result file on this PC."""
     data_dir, _ = resolve_data_dir_with_source()
     out_dir, _ = resolve_out_dir_with_source()
     targets = {
@@ -173,6 +291,22 @@ def _open_target(target: str) -> Dict[str, Any]:
         "workbook": data_dir / XLSX_NAME,
         "results": out_dir / "start_here.html",
     }
+    if target in ("result", "result-folder"):
+        if not rel_path:
+            return {"ok": False, "detail": "no file given"}
+        resolved = _resolve_out_file(rel_path, out_dir)
+        if resolved is None:
+            return {"ok": False, "detail": "outside the results folder"}
+        if not resolved.exists():
+            return {"ok": False, "detail": f"{rel_path} does not exist yet"}
+        try:
+            if target == "result":
+                _open_path(resolved)
+            else:
+                _reveal_path(resolved)
+        except Exception as exc:  # OS opener trouble: report, do not crash
+            return {"ok": False, "detail": str(exc)}
+        return {"ok": True, "detail": f"opened {resolved}"}
     path = targets.get(target)
     if path is None:
         return {"ok": False, "detail": f"unknown target {target!r}"}
@@ -183,6 +317,214 @@ def _open_target(target: str) -> Dict[str, Any]:
     except Exception as exc:  # OS opener trouble: report, do not crash the server
         return {"ok": False, "detail": str(exc)}
     return {"ok": True, "detail": f"opened {path}"}
+
+
+# ------------------------------ results listing -------------------------------
+
+_RESULT_LABELS = {
+    "portfolio_summary.xlsx": "Portfolio summary workbook",
+    "portfolio_summary.csv": "Totals by property",
+    "portfolio_totals_by_currency.csv": "Totals by currency",
+    "portfolio_baseline_kpis.xlsx": "Portfolio baseline KPIs",
+    "schedule_monthly.csv": "Monthly schedule (CSV)",
+    "reconcile.csv": "Bank check (CSV)",
+    "events_daily.csv": "Daily events (CSV)",
+    "tax_year.csv": "Tax by year (CSV)",
+    "tax_audit.csv": "Tax audit (CSV)",
+    "baseline_monthly.csv": "Baseline monthly schedule (CSV)",
+    "baseline_reconcile.csv": "Baseline bank check (CSV)",
+    "baseline_events_daily.csv": "Baseline daily events (CSV)",
+    "baseline_kpis.xlsx": "Baseline KPIs workbook",
+}
+
+
+def _pretty_folder(name: str) -> str:
+    """Turn a folder slug like 'excel-flat' into 'Excel Flat'."""
+    return name.replace("_", " ").replace("-", " ").strip().title() or name
+
+
+def _label_for(filename: str) -> str:
+    """Return the plain-English label for one generated file."""
+    lower = filename.lower()
+    if lower in _RESULT_LABELS:
+        return _RESULT_LABELS[lower]
+    if lower.endswith("_model.xlsx"):
+        stem = lower[: -len("_model.xlsx")]
+        if stem.startswith("baseline"):
+            return "Baseline model workbook"
+        return "Model workbook (all schedules)"
+    if lower.endswith("_valuation.xlsx"):
+        return "Valuation workbook"
+    return _pretty_folder(filename.rsplit(".", 1)[0])
+
+
+def _folder_display_names(data_dir: Path) -> Dict[str, str]:
+    """Map output folder names to the property names in portfolio.yaml."""
+    names: Dict[str, str] = {}
+    portfolio = data_dir / "portfolio.yaml"
+    if not portfolio.is_file():
+        return names
+    try:
+        raw = yaml.safe_load(portfolio.read_text(encoding="utf-8")) or {}
+    except (yaml.YAMLError, OSError):
+        return names
+    for entry in raw.get("properties", []):
+        if not isinstance(entry, dict) or not entry.get("name"):
+            continue
+        folder = entry.get("out_dir")
+        if not folder and entry.get("inputs"):
+            folder = Path(str(entry["inputs"])).parent.name
+        if folder:
+            names[Path(str(folder)).name] = str(entry["name"])
+    return names
+
+
+def _result_entry(path: Path, out_dir: Path) -> Dict[str, Any]:
+    """Describe one output file for the Files list (label, web path, copy path)."""
+    return {
+        "label": _label_for(path.name),
+        "path": path.relative_to(out_dir).as_posix(),
+        "abs": str(path.resolve()),
+        "kind": "workbook" if path.suffix.lower() == ".xlsx" else "table",
+    }
+
+
+def _sort_results(paths: List[Path]) -> List[Path]:
+    """Order workbooks first, main outputs before baseline copies."""
+    return sorted(
+        paths,
+        key=lambda p: (
+            p.suffix.lower() != ".xlsx",
+            "baseline" in p.as_posix().lower(),
+            str(p).lower(),
+        ),
+    )
+
+
+def _results() -> Dict[str, Any]:
+    """List generated files grouped as Portfolio then one group per property."""
+    data_dir, _ = resolve_data_dir_with_source()
+    out_dir, _ = resolve_out_dir_with_source()
+    names = _folder_display_names(data_dir)
+    groups: List[Dict[str, Any]] = []
+    top_files: List[Path] = []
+    top_csv = out_dir / "csv"
+    if top_csv.is_dir():
+        top_files += [
+            p for p in top_csv.iterdir()
+            if p.is_file() and p.suffix.lower() in {".csv", ".xlsx"}
+        ]
+    if out_dir.is_dir():
+        top_files += [
+            p for p in out_dir.iterdir()
+            if p.is_file() and p.suffix.lower() == ".xlsx"
+        ]
+    if top_files:
+        groups.append({
+            "name": "Portfolio",
+            "folder": "",
+            "files": [_result_entry(p, out_dir) for p in _sort_results(top_files)],
+        })
+    if out_dir.is_dir():
+        for folder in sorted(out_dir.iterdir()):
+            if (
+                not folder.is_dir()
+                or folder.name in {"runs", "csv"}
+                or folder.name.startswith(".")
+            ):
+                continue
+            files = [
+                p for p in folder.rglob("*")
+                if p.is_file() and p.suffix.lower() in {".xlsx", ".csv"}
+            ]
+            if not files:
+                continue
+            groups.append({
+                "name": names.get(folder.name, _pretty_folder(folder.name)),
+                "folder": folder.name,
+                "files": [
+                    _result_entry(p, out_dir) for p in _sort_results(files)
+                ],
+            })
+    return {
+        "ready": (out_dir / "start_here.html").is_file(),
+        "groups": groups,
+    }
+
+
+# ------------------------------ window launcher -------------------------------
+
+def _window_command(browser: str, url: str) -> List[str]:
+    """Browser arguments that open ``url`` in a chrome-less app window."""
+    return [browser, f"--app={url}", "--window-size=1200,920"]
+
+
+def _find_app_browser() -> Optional[str]:
+    """Return an Edge/Chrome executable for app-window mode, or None."""
+    override = os.environ.get("MORTGAGE_APP_BROWSER")
+    if override:
+        return override if Path(override).is_file() else None
+    candidates: List[Path] = []
+    if sys.platform.startswith("win"):
+        for env in ("ProgramFiles(x86)", "ProgramFiles", "LOCALAPPDATA"):
+            base = os.environ.get(env)
+            if base:
+                candidates += [
+                    Path(base) / "Microsoft" / "Edge" / "Application" / "msedge.exe",
+                    Path(base) / "Google" / "Chrome" / "Application" / "chrome.exe",
+                    Path(base) / "Opera" / "opera.exe",
+                    Path(base) / "Programs" / "Opera" / "opera.exe",
+                ]
+    elif sys.platform == "darwin":
+        candidates += [
+            Path("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"),
+            Path("/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge"),
+        ]
+    for candidate in candidates:
+        if candidate.is_file():
+            return str(candidate)
+    if sys.platform.startswith("win"):
+        # Some installs keep the executable only inside a versioned folder.
+        for env, rel, exe in (
+            ("ProgramFiles(x86)", "Microsoft/Edge/Application", "msedge.exe"),
+            ("ProgramFiles", "Microsoft/Edge/Application", "msedge.exe"),
+            ("LOCALAPPDATA", "Microsoft/Edge/Application", "msedge.exe"),
+            ("ProgramFiles", "Google/Chrome/Application", "chrome.exe"),
+            ("ProgramFiles(x86)", "Google/Chrome/Application", "chrome.exe"),
+            ("LOCALAPPDATA", "Google/Chrome/Application", "chrome.exe"),
+            ("LOCALAPPDATA", "Programs/Opera", "opera.exe"),
+            ("ProgramFiles", "Opera", "opera.exe"),
+            ("ProgramFiles(x86)", "Opera", "opera.exe"),
+        ):
+            base = os.environ.get(env)
+            if not base:
+                continue
+            versioned = sorted(
+                (Path(base) / rel).glob(f"*/{exe}"),
+                key=lambda p: p.stat().st_mtime, reverse=True,
+            )
+            if versioned:
+                return str(versioned[0])
+    for name in ("google-chrome", "chromium", "msedge"):
+        found = shutil.which(name)
+        if found:
+            return found
+    return None
+
+
+def _open_app_window(url: str) -> bool:
+    """Open the app in a chrome-less window; False when no Chromium is found."""
+    browser = _find_app_browser()
+    if not browser:
+        return False
+    try:
+        subprocess.Popen(
+            _window_command(browser, url),
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        )
+    except OSError:
+        return False
+    return True
 
 
 # ------------------------------ HTTP layer ------------------------------------
@@ -225,8 +567,17 @@ class AppHandler(BaseHTTPRequestHandler):
         if path in ("/", "/index.html"):
             self._send(200, PAGE_FILE.read_bytes(), "text/html; charset=utf-8")
             return
+        if path == "/favicon.ico":
+            self._send(204, b"", "image/x-icon")
+            return
         if path == "/api/status":
             self._json(200, _status())
+            return
+        if path == "/api/results":
+            self._json(200, _results())
+            return
+        if path == "/api/run/status":
+            self._json(200, _job_status())
             return
         if path.startswith("/results/"):
             self._serve_result(path[len("/results/"):])
@@ -235,10 +586,8 @@ class AppHandler(BaseHTTPRequestHandler):
 
     def _serve_result(self, rel: str) -> None:
         out_dir, _ = resolve_out_dir_with_source()
-        target = (out_dir / unquote(rel).lstrip("/")).resolve()
-        try:
-            target.relative_to(out_dir.resolve())
-        except ValueError:
+        target = _resolve_out_file(rel, out_dir)
+        if target is None:
             self._json(403, {"ok": False, "detail": "outside the results folder"})
             return
         if not target.is_file():
@@ -265,10 +614,15 @@ class AppHandler(BaseHTTPRequestHandler):
             self._json(200, _workbook_template(bool(body.get("force"))))
             return
         if path == "/api/run":
-            self._json(200, _run(bool(body.get("dry_run"))))
+            self._json(200, _start_run(bool(body.get("dry_run"))))
+            return
+        if path == "/api/run/stop":
+            self._json(200, _stop_run())
             return
         if path == "/api/open":
-            self._json(200, _open_target(str(body.get("target", ""))))
+            self._json(200, _open_target(
+                str(body.get("target", "")), str(body.get("path", ""))
+            ))
             return
         self._json(404, {"ok": False, "detail": "not found"})
 
@@ -287,12 +641,22 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         description="Local one-window app for mortflow (runs on 127.0.0.1 only).",
     )
     parser.add_argument("--port", type=int, default=0, help="Port (default: any free port)")
-    parser.add_argument("--no-browser", action="store_true", help="Do not open a browser")
+    parser.add_argument(
+        "--browser", action="store_true",
+        help="Open a normal browser tab instead of an app window",
+    )
+    parser.add_argument(
+        "--no-browser", action="store_true", help="Do not open a window"
+    )
     args = parser.parse_args(argv)
     server, url = create_server(args.port)
     print(f"[mortflow app] running at {url}  (press Ctrl+C to stop)")
     if not args.no_browser:
-        threading.Timer(0.4, lambda: webbrowser.open(url)).start()
+        def _launch() -> None:
+            if args.browser or not _open_app_window(url):
+                webbrowser.open(url)
+
+        threading.Timer(0.4, _launch).start()
     try:
         server.serve_forever()
     except KeyboardInterrupt:

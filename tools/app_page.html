@@ -3,181 +3,458 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>mortflow - one window</title>
+<title>mortflow - your mortgages, one window</title>
 <style>
 :root {
-  --paper: #f5f0e6; --paper-2: #efe7d7; --card: #fffdf7;
-  --ink: #1c2b25; --muted: #5c6b63; --line: #d9cfbb;
-  --accent: #0f5a43; --accent-soft: #dfeee6;
-  --ok: #1c6b48; --ok-bg: #e2f0e7;
-  --warn: #8a5a00; --warn-bg: #f8ecd2;
-  --bad: #9b2f2f; --bad-bg: #f7e0de;
-  --shadow: 0 1px 0 rgba(28, 43, 37, .08), 6px 8px 0 rgba(28, 43, 37, .07);
+  color-scheme: light;
+  --paper: #efe9db;
+  --surface: #fffdf7;
+  --quiet: #f4efe2;
+  --ink: #17211c;
+  --muted: #55635b;
+  --line: #d5cab3;
+  --accent: #0f5a43;
+  --accent-strong: #0b4735;
+  --on-accent: #fffdf7;
+  --ok: #17603f;
+  --ok-bg: #e2efe6;
+  --warn: #7a5200;
+  --warn-bg: #f7ecd2;
+  --bad: #932c2c;
+  --bad-bg: #f7e0dd;
+  --shadow: 0 1px 2px rgba(23, 33, 28, .08), 0 22px 48px -24px rgba(23, 33, 28, .35);
   --serif: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
   --sans: "Avenir Next", "Segoe UI", system-ui, -apple-system, sans-serif;
-  --mono: "Cascadia Mono", Consolas, monospace;
+  --mono: "Cascadia Mono", Consolas, ui-monospace, monospace;
+  --ease: cubic-bezier(0.16, 1, 0.3, 1);
 }
 @media (prefers-color-scheme: dark) {
   :root {
-    --paper: #101614; --paper-2: #16201c; --card: #1a2420;
-    --ink: #ece6d8; --muted: #9dab9f; --line: #2f3d36;
-    --accent: #67c79e; --accent-soft: #1f3329;
-    --ok: #7fd3a6; --ok-bg: #1d3328;
-    --warn: #e3ac55; --warn-bg: #352a16;
-    --bad: #ef8f8f; --bad-bg: #3a1f1e;
-    --shadow: 0 1px 0 rgba(0, 0, 0, .4), 6px 8px 0 rgba(0, 0, 0, .35);
+    color-scheme: dark;
+    --paper: #0d1310;
+    --surface: #161f1a;
+    --quiet: #1c2822;
+    --ink: #ece6d8;
+    --muted: #a5b3a9;
+    --line: #2d3b33;
+    --accent: #74d2a8;
+    --accent-strong: #9be3c2;
+    --on-accent: #0b1a14;
+    --ok: #82d6aa;
+    --ok-bg: #1b3227;
+    --warn: #e8b45f;
+    --warn-bg: #352a15;
+    --bad: #f29c9c;
+    --bad-bg: #3a1e1d;
+    --shadow: 0 1px 2px rgba(0, 0, 0, .5), 0 22px 48px -24px rgba(0, 0, 0, .7);
   }
 }
 * { box-sizing: border-box; }
+html { background: var(--paper); }
 body {
-  margin: 0; color: var(--ink); font-family: var(--sans); font-size: 16px; line-height: 1.5;
-  background:
-    radial-gradient(1200px 600px at 85% -10%, var(--paper-2), transparent 70%),
-    repeating-linear-gradient(0deg, transparent 0 39px, rgba(28, 43, 37, .035) 39px 40px),
-    var(--paper);
+  margin: 0; padding: 20px; min-height: 100vh;
+  color: var(--ink); background: var(--paper);
+  font: 400 16px/1.5 var(--sans);
+  -webkit-font-smoothing: antialiased;
 }
-.app { max-width: 1040px; margin: 0 auto; padding: 34px 20px 60px; display: grid; gap: 20px; }
-.top { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; border-bottom: 2px solid var(--ink); padding-bottom: 16px; }
-.brand { margin: 0 0 4px; font-family: var(--serif); letter-spacing: .18em; text-transform: uppercase; font-size: 13px; color: var(--accent); }
-h1 { margin: 0; font-family: var(--serif); font-weight: 600; font-size: clamp(28px, 4.4vw, 42px); line-height: 1.08; }
-h2 { margin: 0 0 6px; font-family: var(--serif); font-weight: 600; font-size: 22px; }
-p { margin: 0 0 10px; }
-.card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 18px 20px; box-shadow: var(--shadow); }
-.pill { font-size: 11.5px; letter-spacing: .08em; text-transform: uppercase; border-radius: 999px; padding: 4px 11px; white-space: nowrap; font-weight: 600; }
-.pill.ok { color: var(--ok); background: var(--ok-bg); }
-.pill.warn { color: var(--warn); background: var(--warn-bg); }
-.pill.bad { color: var(--bad); background: var(--bad-bg); }
-.pill.muted { color: var(--muted); background: var(--paper-2); }
-.folder-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 10px 0; }
-.folder-grid .label { display: block; font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); margin-bottom: 3px; }
-code { font-family: var(--mono); font-size: 12.5px; background: var(--paper-2); padding: 2px 6px; border-radius: 5px; word-break: break-all; }
-.src { display: block; font-size: 12px; color: var(--muted); margin-top: 3px; }
-.btn-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; align-items: center; }
-button {
-  font: inherit; font-size: 14px; padding: 8px 14px; border-radius: 9px; cursor: pointer;
-  border: 1px solid var(--line); background: var(--card); color: var(--ink);
+::selection { background: color-mix(in srgb, var(--accent) 26%, transparent); }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+a { color: var(--accent); text-underline-offset: 3px; }
+code { font-family: var(--mono); font-size: 12.5px; }
+[hidden] { display: none !important; }
+.sr-only {
+  position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden;
+  clip-path: inset(50%); white-space: nowrap;
 }
-button:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
-button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-button.primary { background: var(--accent); border-color: var(--accent); color: var(--card); font-weight: 600; }
-button.primary:hover:not(:disabled) { filter: brightness(1.08); color: var(--card); }
-button.big { font-size: 16px; padding: 10px 20px; }
-button:disabled { opacity: .5; cursor: not-allowed; }
-label { display: grid; gap: 4px; font-size: 13px; color: var(--muted); margin: 8px 0; }
-input[type=text] { font: inherit; font-size: 14px; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--paper); color: var(--ink); }
-.note { font-size: 13.5px; color: var(--muted); margin: 8px 0 0; }
+.skiplink {
+  position: absolute; left: 12px; top: -56px; z-index: 20;
+  background: var(--accent); color: var(--on-accent);
+  padding: 8px 12px; border-radius: 8px; text-decoration: none;
+}
+.skiplink:focus { top: 12px; }
+.shell {
+  max-width: 1240px; margin: 0 auto; min-height: calc(100vh - 40px);
+  display: grid; grid-template-columns: 264px minmax(0, 1fr);
+  background: var(--surface); border: 1px solid var(--line);
+  border-radius: 16px; box-shadow: var(--shadow); overflow: hidden;
+}
+.rail {
+  background: var(--quiet); padding: 22px 16px;
+  display: flex; flex-direction: column; gap: 18px;
+  border-right: 1px solid var(--line);
+}
+.wordmark {
+  display: flex; align-items: center; gap: 8px; padding: 0 4px;
+  font-family: var(--serif); font-weight: 600; font-size: 20px;
+}
+.wordmark svg { width: 22px; height: 22px; color: var(--accent); flex: none; }
+.rail-status { display: grid; gap: 8px; justify-items: start; padding: 0 4px; }
+.pill {
+  display: inline-flex; align-items: center; gap: 6px;
+  font-size: 12.5px; font-weight: 600; padding: 4px 10px;
+  border-radius: 999px; background: var(--quiet); color: var(--muted);
+}
+.pill.ok { background: var(--ok-bg); color: var(--ok); }
+.pill.warn { background: var(--warn-bg); color: var(--warn); }
+.pill.bad { background: var(--bad-bg); color: var(--bad); }
+.pill .dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+.rail-note { margin: 0; font-size: 13px; color: var(--muted); }
+.steps { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
+.steps a {
+  display: flex; align-items: center; gap: 10px; padding: 8px 10px;
+  border-radius: 9px; color: var(--ink); text-decoration: none; font-size: 14.5px;
+  transition: background-color .15s ease;
+}
+.steps a .n {
+  width: 22px; height: 22px; display: grid; place-items: center; flex: none;
+  font-size: 12px; font-variant-numeric: tabular-nums; border-radius: 50%;
+  background: var(--surface); border: 1px solid var(--line); color: var(--muted);
+  transition: background-color .15s ease, color .15s ease, border-color .15s ease;
+}
+.steps a:hover { background: color-mix(in srgb, var(--accent) 8%, transparent); }
+.steps a[aria-current="true"] { background: var(--surface); font-weight: 600; }
+.steps a[aria-current="true"] .n {
+  background: var(--accent); border-color: var(--accent); color: var(--on-accent);
+}
+.rail-foot { margin-top: auto; padding: 0 4px; font-size: 12.5px; color: var(--muted); }
+.pane { min-width: 0; padding: 26px 32px 44px; display: flex; flex-direction: column; gap: 42px; }
+.topbar { display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; }
+.topbar h1 {
+  margin: 0 0 6px; font-family: var(--serif); font-weight: 600;
+  font-size: clamp(26px, 3vw, 34px); line-height: 1.12; letter-spacing: -0.01em;
+  text-wrap: balance;
+}
+.topbar-sentence { margin: 0; color: var(--muted); max-width: 58ch; }
+.banner {
+  display: flex; align-items: center; justify-content: space-between; gap: 14px;
+  flex-wrap: wrap; background: var(--warn-bg); color: var(--warn);
+  border-radius: 12px; padding: 12px 16px; font-size: 14.5px; margin-top: 16px;
+}
+.block { display: grid; gap: 12px; scroll-margin-top: 16px; }
+.block h2 { margin: 0; font-family: var(--serif); font-weight: 600; font-size: 21px; line-height: 1.2; }
+.lead { margin: 0; color: var(--muted); max-width: 68ch; }
+.note { margin: 0; font-size: 13.5px; color: var(--muted); }
 .note.good { color: var(--ok); }
 .note.bad { color: var(--bad); }
-.hidden { display: none !important; }
-.prop { border-top: 1px dashed var(--line); padding: 10px 0 4px; margin-top: 8px; }
-.prop-title { display: flex; justify-content: space-between; gap: 10px; align-items: baseline; margin-bottom: 4px; }
-.badge { font-size: 11px; letter-spacing: .07em; text-transform: uppercase; border-radius: 999px; padding: 2px 9px; font-weight: 600; }
-.prop.ok .badge { color: var(--ok); background: var(--ok-bg); }
-.prop.warning .badge { color: var(--warn); background: var(--warn-bg); }
-.prop.problem .badge { color: var(--bad); background: var(--bad-bg); }
-.prop.disabled .badge { color: var(--muted); background: var(--paper-2); }
-.line { font-size: 14px; margin: 3px 0; }
-.line.good { color: var(--ok); }
-.line.warn { color: var(--warn); }
+.row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+button, .btn {
+  font: inherit; font-size: 14.5px; min-height: 40px; padding: 8px 14px;
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  border-radius: 10px; border: 1px solid var(--line); background: var(--surface);
+  color: var(--ink); cursor: pointer; text-decoration: none; white-space: nowrap;
+  transition: background-color .15s ease, border-color .15s ease, color .15s ease, transform .1s ease;
+}
+button:hover:not(:disabled), .btn:hover { border-color: var(--accent); color: var(--accent); }
+button:active:not(:disabled), .btn:active { transform: translateY(1px); }
+button:disabled { opacity: .55; cursor: not-allowed; }
+button svg, .btn svg { width: 16px; height: 16px; flex: none; }
+.btn-primary {
+  background: var(--accent); border-color: var(--accent); color: var(--on-accent);
+  min-height: 44px; padding: 10px 18px; font-weight: 600; font-size: 15.5px;
+}
+.btn-primary:hover:not(:disabled) {
+  background: var(--accent-strong); border-color: var(--accent-strong); color: var(--on-accent);
+}
+.btn-sm { min-height: 34px; padding: 4px 10px; font-size: 13.5px; border-radius: 8px; }
+.btn-sm svg { width: 14px; height: 14px; }
+.field-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.field { background: var(--quiet); border-radius: 12px; padding: 12px 14px; display: grid; gap: 6px; align-content: start; }
+.field-label { font-size: 12.5px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
+.field code { word-break: break-all; color: var(--ink); font-size: 13px; }
+.field .src { font-size: 12.5px; color: var(--muted); }
+.form-panel { background: var(--quiet); border-radius: 12px; padding: 14px 16px; display: grid; gap: 10px; }
+label.fld { display: grid; gap: 5px; font-size: 13.5px; color: var(--muted); }
+input[type=text] {
+  font: inherit; font-size: 14.5px; min-height: 40px; padding: 8px 10px;
+  border-radius: 9px; border: 1px solid var(--line);
+  background: var(--surface); color: var(--ink); width: 100%;
+}
+input[type=text]:focus-visible { border-color: var(--accent); }
+.prop { background: var(--quiet); border-radius: 12px; padding: 12px 14px; display: grid; gap: 4px; margin-top: 8px; }
+.prop-head { display: flex; justify-content: space-between; gap: 10px; align-items: baseline; }
+.prop-head strong { font-size: 15px; }
+.badge {
+  font-size: 11.5px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase;
+  padding: 2px 8px; border-radius: 999px; white-space: nowrap;
+}
+.prop.ok .badge { background: var(--ok-bg); color: var(--ok); }
+.prop.warning .badge { background: var(--warn-bg); color: var(--warn); }
+.prop.problem .badge { background: var(--bad-bg); color: var(--bad); }
+.prop.disabled .badge { background: var(--surface); color: var(--muted); }
+.line { margin: 0; font-size: 14px; word-break: break-word; }
 .line.bad { color: var(--bad); }
-.line.muted { color: var(--muted); font-size: 13px; }
-#run-log { font-family: var(--mono); font-size: 12px; line-height: 1.45; background: var(--paper-2); border-radius: 9px; padding: 10px 12px; max-height: 240px; overflow: auto; white-space: pre-wrap; }
-#results-frame { width: 100%; height: 720px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); margin-top: 10px; }
-footer { color: var(--muted); font-size: 12.5px; text-align: center; }
-@media (max-width: 640px) {
-  .folder-grid { grid-template-columns: 1fr; }
-  .top { flex-direction: column; align-items: flex-start; }
-  #results-frame { height: 560px; }
+.line.warn { color: var(--warn); }
+.line.muted { color: var(--muted); font-size: 13.5px; }
+.line.good { color: var(--ok); }
+.run-grid { display: grid; grid-template-columns: minmax(0, 250px) minmax(0, 1fr); gap: 16px; align-items: start; }
+.trail-wrap { background: var(--quiet); border-radius: 12px; padding: 14px 16px; }
+.trail { list-style: none; margin: 0; padding: 0; }
+.trail li { position: relative; display: grid; grid-template-columns: 22px minmax(0, 1fr); gap: 10px; padding-bottom: 14px; }
+.trail li:last-child { padding-bottom: 0; }
+.trail li::before {
+  content: ""; position: absolute; left: 10px; top: 22px; bottom: 0; width: 1.5px;
+  background: color-mix(in srgb, var(--line) 85%, transparent);
+}
+.trail li:last-child::before { content: none; }
+.trail .mark {
+  width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center;
+  background: var(--surface); border: 1.5px solid var(--line); color: var(--muted);
+  transition: background-color .2s ease, border-color .2s ease, color .2s ease;
+}
+.trail .mark svg { width: 13px; height: 13px; }
+.trail .mark .check { stroke-dasharray: 14; stroke-dashoffset: 14; }
+.trail li[data-state="active"] .mark { border-color: var(--accent); color: var(--accent); }
+.trail li[data-state="active"] .mark .spin { animation: spin 1s linear infinite; }
+.trail li[data-state="done"] .mark { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.trail li[data-state="done"] .mark .check { stroke-dashoffset: 0; transition: stroke-dashoffset .35s var(--ease) .05s; }
+.trail li[data-state="bad"] .mark { background: var(--bad-bg); border-color: var(--bad); color: var(--bad); }
+.trail .stage-label { font-size: 14px; padding-top: 1px; color: var(--muted); }
+.trail li[data-state="active"] .stage-label { color: var(--ink); font-weight: 600; }
+.trail li[data-state="done"] .stage-label { color: var(--ink); }
+.trail li[data-state="bad"] .stage-label { color: var(--bad); font-weight: 600; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.run-status { background: var(--quiet); border-radius: 12px; padding: 14px 16px; display: grid; gap: 10px; align-content: start; }
+.run-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.timer { font-variant-numeric: tabular-nums; font-size: 13.5px; color: var(--muted); }
+.run-state { margin: 0; font-size: 14.5px; color: var(--muted); }
+.run-state.good { color: var(--ok); }
+.run-state.bad { color: var(--bad); }
+.log {
+  margin: 0; font-family: var(--mono); font-size: 12.5px; line-height: 1.5;
+  background: var(--surface); border: 1px solid var(--line); border-radius: 10px;
+  padding: 10px 12px; max-height: 220px; overflow: auto; white-space: pre-wrap;
+  word-break: break-word;
+}
+.copy-btn .ic { display: grid; width: 14px; height: 14px; }
+.copy-btn .ic svg { grid-area: 1 / 1; width: 14px; height: 14px; transition: scale .3s var(--ease), opacity .2s ease; }
+.copy-btn .ic .check { stroke-dasharray: 14; stroke-dashoffset: 14; transition: stroke-dashoffset .32s var(--ease) .06s; }
+.copy-btn[data-done] { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 45%, transparent); }
+.copy-btn[data-done] .ic .clip { scale: .4; opacity: 0; }
+.copy-btn[data-done] .ic .check { stroke-dashoffset: 0; }
+.copy-btn .lbl-done { display: none; }
+.copy-btn[data-done] .lbl-idle { display: none; }
+.copy-btn[data-done] .lbl-done { display: inline; }
+.frame-wrap { border: 1px solid var(--line); border-radius: 12px; overflow: hidden; background: var(--surface); }
+.frame-wrap iframe { display: block; width: 100%; height: 560px; border: 0; }
+.empty {
+  background: var(--quiet); border-radius: 12px; padding: 18px 20px;
+  display: grid; gap: 8px; justify-items: start; max-width: 62ch;
+}
+.empty svg { width: 26px; height: 26px; color: var(--accent); }
+.empty h3 { margin: 0; font-family: var(--serif); font-size: 17px; font-weight: 600; }
+.empty p { margin: 0; color: var(--muted); font-size: 14.5px; }
+.files-group { display: grid; gap: 6px; margin-top: 6px; }
+.files-group h3 { margin: 0; font-size: 14px; font-weight: 600; }
+.files-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.file-row {
+  display: flex; align-items: center; gap: 10px; padding: 8px 10px 8px 12px;
+  border-radius: 10px; background: var(--quiet); flex-wrap: wrap;
+}
+.file-info { display: grid; min-width: 0; flex: 1 1 220px; }
+.file-label { font-size: 14.5px; }
+.file-name { font-family: var(--mono); font-size: 12px; color: var(--muted); word-break: break-all; }
+.foot { font-size: 12.5px; color: var(--muted); max-width: 68ch; margin: 0; }
+* { scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--ink) 25%, transparent) transparent; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: .01ms !important; animation-iteration-count: 1 !important;
+    transition-duration: .01ms !important; transition-delay: 0s !important;
+  }
+  .trail li[data-state="active"] .mark .spin { animation: none; }
+}
+@media (max-width: 940px) {
+  body { padding: 12px; }
+  .shell { grid-template-columns: 1fr; min-height: calc(100vh - 24px); }
+  .rail { border-right: 0; border-bottom: 1px solid var(--line); padding: 16px; gap: 12px; }
+  .steps { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; }
+  .steps a { padding: 8px; font-size: 13.5px; }
+  .rail-foot { display: none; }
+  .pane { padding: 20px 18px 32px; gap: 34px; }
+  .topbar { flex-direction: column; }
+  .field-grid, .run-grid { grid-template-columns: 1fr; }
+  .frame-wrap iframe { height: 460px; }
+}
+@media (max-width: 520px) {
+  .steps { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .frame-wrap iframe { height: 420px; }
 }
 </style>
 </head>
 <body>
-<main class="app">
-  <header class="top">
-    <div>
-      <p class="brand">mortflow</p>
-      <h1>Your mortgages, one window</h1>
+<a class="skiplink" href="#main">Skip to the task</a>
+<div class="shell">
+  <aside class="rail" aria-label="Steps and status">
+    <div class="wordmark">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 11.5 12 4l8.5 7.5"/><path d="M6 10v9h12v-9"/><path d="M10 19v-5h4v5"/></svg>
+      mortflow
     </div>
-    <div id="ready-pill" class="pill muted">loading...</div>
-  </header>
+    <div class="rail-status" aria-live="polite">
+      <span class="pill" id="status-pill"><span class="dot"></span><span id="status-pill-text">Loading</span></span>
+      <p class="rail-note" id="rail-note">Checking your folders...</p>
+    </div>
+    <nav aria-label="Steps">
+      <ol class="steps">
+        <li><a href="#folders" data-step="folders"><span class="n">1</span> Folders</a></li>
+        <li><a href="#workbook" data-step="workbook"><span class="n">2</span> Workbook</a></li>
+        <li><a href="#check" data-step="check"><span class="n">3</span> Check</a></li>
+        <li><a href="#run" data-step="run"><span class="n">4</span> Run</a></li>
+        <li><a href="#results" data-step="results"><span class="n">5</span> Results</a></li>
+        <li><a href="#files" data-step="files"><span class="n">6</span> Files</a></li>
+      </ol>
+    </nav>
+    <p class="rail-foot">Runs only on this computer. Close this window or press Ctrl+C in the mortflow window to stop.</p>
+  </aside>
 
-  <section class="card">
-    <h2>1. Your folders</h2>
-    <div class="folder-grid">
+  <main id="main" class="pane" tabindex="-1">
+    <header class="topbar">
       <div>
-        <span class="label">Data folder (your inputs)</span>
-        <code id="data-path">...</code>
-        <span class="src" id="data-source"></span>
+        <h1>Your mortgages, one window</h1>
+        <p class="topbar-sentence" id="topbar-sentence">Loading your folders...</p>
       </div>
-      <div>
-        <span class="label">Output folder (reports)</span>
-        <code id="out-path">...</code>
-        <span class="src" id="out-source"></span>
+      <button type="button" class="btn-primary" id="run-top">
+        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.5 4.8v10.4l8.4-5.2-8.4-5.2Z"/></svg>
+        Run mortflow
+      </button>
+    </header>
+
+    <div class="banner" id="sample-banner" hidden>
+      <span>You are looking at the bundled sample data. Your own folder has your real numbers.</span>
+      <button type="button" class="btn-sm" id="banner-change">Change folders</button>
+    </div>
+
+    <section class="block" id="folders" aria-labelledby="folders-h">
+      <h2 id="folders-h">Where your files live</h2>
+      <p class="lead">mortflow reads your data folder and writes every report to the output folder. Both are plain folders on this computer.</p>
+      <div class="field-grid">
+        <div class="field">
+          <span class="field-label">Data folder</span>
+          <code id="data-path">...</code>
+          <span class="src" id="data-source"></span>
+          <div class="row">
+            <button type="button" class="btn-sm copy-btn" id="copy-data">
+              <span class="ic" aria-hidden="true">
+                <svg class="clip" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="7" width="9.5" height="9.5" rx="2"/><path d="M13 7V5.4A1.9 1.9 0 0 0 11.1 3.5H5.4A1.9 1.9 0 0 0 3.5 5.4v5.7A1.9 1.9 0 0 0 5.4 13H7"/></svg>
+                <svg class="check" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 10.5l3.5 3.5 7.5-8"/></svg>
+              </span>
+              <span><span class="lbl-idle">Copy path</span><span class="lbl-done">Copied</span></span>
+            </button>
+            <button type="button" class="btn-sm" data-open="data">Open folder</button>
+          </div>
+        </div>
+        <div class="field">
+          <span class="field-label">Output folder</span>
+          <code id="out-path">...</code>
+          <span class="src" id="out-source"></span>
+          <div class="row">
+            <button type="button" class="btn-sm copy-btn" id="copy-out">
+              <span class="ic" aria-hidden="true">
+                <svg class="clip" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="7" width="9.5" height="9.5" rx="2"/><path d="M13 7V5.4A1.9 1.9 0 0 0 11.1 3.5H5.4A1.9 1.9 0 0 0 3.5 5.4v5.7A1.9 1.9 0 0 0 5.4 13H7"/></svg>
+                <svg class="check" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 10.5l3.5 3.5 7.5-8"/></svg>
+              </span>
+              <span><span class="lbl-idle">Copy path</span><span class="lbl-done">Copied</span></span>
+            </button>
+            <button type="button" class="btn-sm" data-open="out">Open folder</button>
+          </div>
+        </div>
       </div>
-    </div>
-    <div class="btn-row">
-      <button type="button" data-open="data">Open data folder</button>
-      <button type="button" data-open="out">Open output folder</button>
-      <button type="button" id="toggle-setup">Change folders...</button>
-    </div>
-    <form id="setup-form" class="hidden">
-      <label>Data folder (must contain portfolio.yaml)
-        <input id="setup-data" type="text" placeholder="D:\path\to\my-data" spellcheck="false">
-      </label>
-      <label>Output folder
-        <input id="setup-out" type="text" placeholder="D:\path\to\my-output" spellcheck="false">
-      </label>
-      <div class="btn-row">
-        <button type="submit" class="primary">Save folders</button>
-        <button type="button" id="cancel-setup">Cancel</button>
+      <div class="row">
+        <button type="button" id="toggle-setup">Change folders</button>
       </div>
-      <p class="note" id="setup-msg"></p>
-    </form>
-    <p class="note" id="folder-msg"></p>
-  </section>
+      <form class="form-panel" id="setup-form" hidden>
+        <label class="fld">Data folder (must contain portfolio.yaml)
+          <input id="setup-data" type="text" placeholder="D:\path\to\my-data" spellcheck="false" autocomplete="off">
+        </label>
+        <label class="fld">Output folder
+          <input id="setup-out" type="text" placeholder="D:\path\to\my-output" spellcheck="false" autocomplete="off">
+        </label>
+        <div class="row">
+          <button type="submit" id="setup-save">Save folders</button>
+          <button type="button" id="cancel-setup">Cancel</button>
+        </div>
+        <p class="note" id="setup-msg"></p>
+      </form>
+      <p class="note" id="folder-msg"></p>
+    </section>
 
-  <section class="card">
-    <h2>2. Fill in the workbook</h2>
-    <p>Open the Excel workbook and type in the yellow cells, then press Save. Every run picks up your saved workbook automatically, so you can come back and change numbers any time.</p>
-    <div class="btn-row">
-      <button type="button" id="make-workbook">Create workbook template</button>
-      <button type="button" data-open="workbook">Open the workbook</button>
-    </div>
-    <p class="note" id="workbook-msg"></p>
-  </section>
+    <section class="block" id="workbook" aria-labelledby="workbook-h">
+      <h2 id="workbook-h">Fill in the Excel workbook</h2>
+      <p class="lead">One workbook holds your properties, contracts, valuations, bank rows and tenancies. Type in the yellow cells and save. Every run reads the saved workbook: change a number, save, run again.</p>
+      <div class="row">
+        <button type="button" id="make-workbook">Create workbook template</button>
+        <button type="button" data-open="workbook">Open workbook</button>
+      </div>
+      <p class="note" id="workbook-msg"></p>
+    </section>
 
-  <section class="card">
-    <h2>3. Check</h2>
-    <p>Checks every property: missing files, unknown or retired keys, the lender rulebook and the bank rows.</p>
-    <div class="btn-row">
-      <button type="button" id="check-btn" class="primary">Check my files</button>
-    </div>
-    <div id="check-out" aria-live="polite"></div>
-  </section>
+    <section class="block" id="check" aria-labelledby="check-h">
+      <h2 id="check-h">Check before running</h2>
+      <p class="lead">Checks every property for missing files, retired keys, the lender rulebook and the bank rows. It takes about a second.</p>
+      <div class="row">
+        <button type="button" id="check-btn">Check my files</button>
+      </div>
+      <div id="check-out" aria-live="polite"></div>
+    </section>
 
-  <section class="card">
-    <h2>4. Run</h2>
-    <p>Builds the baselines, runs every enabled property, writes the Excel workbooks and the plain-English summary page.</p>
-    <div class="btn-row">
-      <button type="button" id="run-btn" class="primary big">Run mortflow</button>
-      <button type="button" data-open="results" id="open-results" disabled>Open the summary page</button>
-    </div>
-    <p class="note" id="run-state"></p>
-    <pre id="run-log" class="hidden"></pre>
-  </section>
+    <section class="block" id="run" aria-labelledby="run-h">
+      <h2 id="run-h">Run the numbers</h2>
+      <p class="lead">Builds the contract baselines, runs each enabled property and writes every workbook, CSV and the summary page. A full run takes a few seconds.</p>
+      <div class="run-grid">
+        <div class="trail-wrap">
+          <ol class="trail" id="trail" aria-label="Run progress"></ol>
+        </div>
+        <div class="run-status">
+          <div class="run-head">
+            <p class="run-state" id="run-state">Idle. Press Run mortflow to start.</p>
+            <span class="timer" id="run-timer" hidden>0.0s</span>
+            <button type="button" class="btn-sm" id="run-stop" hidden>Stop run</button>
+            <button type="button" class="btn-sm" id="log-toggle" aria-expanded="false" hidden>Show log</button>
+          </div>
+          <pre class="log" id="run-log" hidden tabindex="0" aria-label="Run log"></pre>
+        </div>
+      </div>
+    </section>
 
-  <section class="card">
-    <h2>5. Results</h2>
-    <div id="results-empty" class="note">No results yet. Run mortflow once and the summary appears here.</div>
-    <iframe id="results-frame" class="hidden" title="Latest results summary"></iframe>
-  </section>
+    <section class="block" id="results" aria-labelledby="results-h">
+      <h2 id="results-h">Your summary page</h2>
+      <p class="lead">The plain-English page comes first: each property, the bank check, the cap status and the totals. Links on it open the full workbooks and CSVs.</p>
+      <div class="row" id="result-tools" hidden>
+        <a class="btn" id="open-tab" href="/results/start_here.html" target="_blank" rel="noopener">Open in a new window</a>
+        <button type="button" data-open="out">Open output folder</button>
+      </div>
+      <div class="empty" id="results-empty">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.5 3.5h7l4 4v13h-11v-13Z"/><path d="M13.5 3.5v4h4"/><path d="M9 12.5h6M9 16h4"/></svg>
+        <h3>No results yet</h3>
+        <p>After a run this space shows the summary page for your whole portfolio. It is a plain file in your output folder; nothing is sent anywhere.</p>
+        <button type="button" id="empty-run">Run mortflow</button>
+      </div>
+      <div class="frame-wrap" id="frame-wrap" hidden>
+        <iframe id="results-frame" title="Latest summary page" loading="lazy"></iframe>
+      </div>
+    </section>
 
-  <footer>Runs only on this computer (127.0.0.1). Close the mortflow window or press Ctrl+C to stop. Not financial advice.</footer>
-</main>
+    <section class="block" id="files" aria-labelledby="files-h">
+      <h2 id="files-h">Files and schedules</h2>
+      <p class="lead">Every generated workbook and CSV, ready to open in Excel or copy its path. The model workbook holds all schedules; the CSVs hold the same rows for pasting.</p>
+      <div id="files-out">
+        <div class="empty" id="files-empty">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 6.5h6l2 2h7v10h-15v-12Z"/><path d="M8 12.5h8M8 15.5h5"/></svg>
+          <h3>No files yet</h3>
+          <p>After a run your schedules appear here: each property's model workbook, monthly schedule, bank check, tax by year and the portfolio totals.</p>
+        </div>
+      </div>
+      <p class="note" id="files-msg"></p>
+    </section>
+
+    <p class="foot">Runs only on this computer. Not financial advice. Close this window or press Ctrl+C in the mortflow window to stop.</p>
+  </main>
+</div>
+<div class="sr-only" id="announce" role="status" aria-live="polite"></div>
 <script>
 (function () {
   "use strict";
   var $ = function (id) { return document.getElementById(id); };
+  var state = { status: null, running: false, clock: null, tickStart: 0, pollTimer: null, hasRun: false, hasWorkbook: false };
+  var filesEmptyTemplate = null;
 
   function api(path, body) {
     var options = { method: body === undefined ? "GET" : "POST", headers: {} };
@@ -188,64 +465,224 @@ footer { color: var(--muted); font-size: 12.5px; text-align: center; }
     return fetch(path, options).then(function (res) { return res.json(); });
   }
 
-  function line(cls, value) {
-    var el = document.createElement("p");
-    el.className = "line " + cls;
-    el.textContent = value;
-    return el;
+  function announce(text) {
+    var el = $("announce");
+    el.textContent = "";
+    window.setTimeout(function () { el.textContent = text; }, 30);
   }
 
-  function setMsg(id, value, ok) {
+  function setNote(id, text, ok) {
     var el = $(id);
-    el.textContent = value || "";
+    el.textContent = text || "";
     el.className = "note" + (ok === true ? " good" : ok === false ? " bad" : "");
   }
 
-  function showResults(reload) {
-    $("results-empty").classList.add("hidden");
-    var frame = $("results-frame");
-    frame.classList.remove("hidden");
-    if (reload) frame.src = "/results/start_here.html?t=" + Date.now();
+  function line(cls, text) {
+    var el = document.createElement("p");
+    el.className = "line " + cls;
+    el.textContent = text;
+    return el;
+  }
+
+  var ICONS = {
+    check: '<svg class="check" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 10.5l3.5 3.5 7.5-8"/></svg>',
+    dot: '<svg viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><circle cx="10" cy="10" r="2.4"/></svg>',
+    spin: '<svg class="spin" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M10 2.5a7.5 7.5 0 1 0 7.5 7.5"/></svg>',
+    bad: '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l8 8M14 6l-8 8"/></svg>',
+    clip: '<svg class="clip" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="7" width="9.5" height="9.5" rx="2"/><path d="M13 7V5.4A1.9 1.9 0 0 0 11.1 3.5H5.4A1.9 1.9 0 0 0 3.5 5.4v5.7A1.9 1.9 0 0 0 5.4 13H7"/></svg>'
+  };
+
+  /* Copy: clip swaps to a drawn check, label says Copied. */
+  function legacyCopy(text) {
+    var area = document.createElement("textarea");
+    area.value = text;
+    area.setAttribute("readonly", "");
+    area.style.position = "fixed";
+    area.style.opacity = "0";
+    document.body.appendChild(area);
+    area.select();
+    var ok = false;
+    try { ok = document.execCommand("copy"); } catch (err) { ok = false; }
+    document.body.removeChild(area);
+    return ok;
+  }
+
+  function copyText(text) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      return navigator.clipboard.writeText(text).catch(function () {
+        if (!legacyCopy(text)) throw new Error("copy failed");
+      });
+    }
+    if (legacyCopy(text)) return Promise.resolve();
+    return Promise.reject(new Error("copy failed"));
+  }
+
+  function bindCopy(button, getText) {
+    button.addEventListener("click", function () {
+      copyText(getText()).then(function () {
+        button.setAttribute("data-done", "true");
+        announce("Copied.");
+        window.setTimeout(function () { button.removeAttribute("data-done"); }, 1700);
+      }).catch(function () {
+        setNote("folder-msg", "Could not copy. Select the path and press Ctrl+C.", false);
+      });
+    });
+  }
+
+  function setPill(tone, text) {
+    $("status-pill").className = "pill" + (tone ? " " + tone : "");
+    $("status-pill-text").textContent = text;
+  }
+
+  function renderStatus(s) {
+    state.status = s;
+    state.hasWorkbook = !!s.workbook_exists;
+    $("data-path").textContent = s.data_folder;
+    $("out-path").textContent = s.out_folder;
+    $("data-source").textContent = "Set by " + s.data_source;
+    $("out-source").textContent = "Set by " + s.out_source;
+    if (document.activeElement !== $("setup-data")) $("setup-data").value = s.data_folder;
+    if (document.activeElement !== $("setup-out")) $("setup-out").value = s.out_folder;
+    $("sample-banner").hidden = !s.is_sample;
+    $("make-workbook").textContent = s.workbook_exists ? "Replace workbook template" : "Create workbook template";
+    var count = s.properties.length;
+    var propsText = count
+      ? count + " propert" + (count === 1 ? "y" : "ies") + ": " + s.properties.join(", ")
+      : "No properties yet";
+    var pillText, tone, sentence;
+    if (s.is_sample) {
+      pillText = "Sample data"; tone = "warn";
+      sentence = "This is the bundled sample. Point mortflow at your own data folder to use your numbers.";
+    } else if (!s.portfolio_exists) {
+      pillText = "Needs setup"; tone = "bad";
+      sentence = "No portfolio.yaml in this data folder yet. Set your folders in step 1, or create the workbook and fill it in.";
+    } else if (s.results_ready && s.workbook_newer_than_results) {
+      pillText = "Workbook changed"; tone = "warn";
+      sentence = "Your workbook changed since the last run. Press Run mortflow to refresh the reports.";
+    } else if (s.results_ready) {
+      pillText = "Ready"; tone = "ok";
+      sentence = "Everything is ready. Your latest results are below.";
+    } else if (s.workbook_exists) {
+      pillText = "Ready"; tone = "ok";
+      sentence = "Everything is set. Press Run mortflow when you are ready.";
+    } else {
+      pillText = "No workbook yet"; tone = "warn";
+      sentence = "No workbook yet. Create one in step 2, or check your existing files.";
+    }
+    setPill(tone, pillText);
+    $("topbar-sentence").textContent = sentence;
+    $("rail-note").textContent = propsText;
+    return s;
   }
 
   function refresh() {
     return api("/api/status").then(function (s) {
-      $("data-path").textContent = s.data_folder;
-      $("out-path").textContent = s.out_folder;
-      $("data-source").textContent = "from " + s.data_source;
-      $("out-source").textContent = "from " + s.out_source;
-      $("setup-data").value = s.data_folder;
-      $("setup-out").value = s.out_folder;
-      var pill = $("ready-pill");
-      if (s.is_sample) {
-        pill.textContent = "bundled sample";
-        pill.className = "pill warn";
-        setMsg("folder-msg", "You are looking at the bundled sample data. Use Change folders... to point at your own data folder.", null);
-      } else if (s.workbook_exists) {
-        pill.textContent = "workbook ready";
-        pill.className = "pill ok";
-      } else if (s.portfolio_exists) {
-        pill.textContent = "no workbook yet";
-        pill.className = "pill warn";
-      } else {
-        pill.textContent = "needs setup";
-        pill.className = "pill bad";
+      renderStatus(s);
+      if (!state.running && !state.hasRun) {
+        buildTrail();
+        paintTrail(stageRows("", { running: true }));
       }
-      $("make-workbook").textContent = s.workbook_exists ? "Recreate workbook template" : "Create workbook template";
-      $("open-results").disabled = !s.results_ready;
-      if (s.results_ready) showResults(true);
-      return s;
+      return loadResults();
     }).catch(function () {
-      $("ready-pill").textContent = "not reachable";
-      $("ready-pill").className = "pill bad";
+      setPill("bad", "Not connected");
+      $("topbar-sentence").textContent = "The mortflow app is not running. Start it again with run.bat option 5, or python -m mortflow app.";
     });
+  }
+
+  function reloadFrame() {
+    $("results-frame").src = "/results/start_here.html?t=" + Date.now();
+    $("results-frame").hidden = false;
+  }
+
+  function loadResults() {
+    return api("/api/results").then(function (data) {
+      var ready = data.ready;
+      $("result-tools").hidden = !ready;
+      $("results-empty").hidden = ready;
+      $("frame-wrap").hidden = !ready;
+      if (ready && !$("results-frame").getAttribute("src")) reloadFrame();
+      renderFiles(data);
+    });
+  }
+
+  function openResult(target, path, label) {
+    api("/api/open", { target: target, path: path }).then(function (r) {
+      setNote("files-msg", r.ok ? "" : "Could not open " + label + ": " + r.detail, r.ok);
+    }).catch(function () {
+      setNote("files-msg", "Could not reach the mortflow app.", false);
+    });
+  }
+
+  function renderFiles(data) {
+    var out = $("files-out");
+    out.replaceChildren();
+    if (!data.groups.length) {
+      if (filesEmptyTemplate) out.appendChild(filesEmptyTemplate.cloneNode(true));
+      return;
+    }
+    data.groups.forEach(function (group) {
+      var wrap = document.createElement("div");
+      wrap.className = "files-group";
+      var heading = document.createElement("h3");
+      heading.textContent = group.name;
+      wrap.appendChild(heading);
+      var list = document.createElement("ul");
+      list.className = "files-list";
+      group.files.forEach(function (file) {
+        var li = document.createElement("li");
+        li.className = "file-row";
+        var info = document.createElement("div");
+        info.className = "file-info";
+        var label = document.createElement("span");
+        label.className = "file-label";
+        label.textContent = file.label;
+        var name = document.createElement("span");
+        name.className = "file-name";
+        name.textContent = file.path;
+        info.appendChild(label);
+        info.appendChild(name);
+        li.appendChild(info);
+        var row = document.createElement("div");
+        row.className = "row";
+        var openBtn = document.createElement("button");
+        openBtn.type = "button";
+        openBtn.className = "btn-sm";
+        openBtn.textContent = "Open";
+        openBtn.setAttribute("aria-label", "Open " + file.label + " in its usual app");
+        openBtn.addEventListener("click", function () { openResult("result", file.path, file.label); });
+        var copyBtn = document.createElement("button");
+        copyBtn.type = "button";
+        copyBtn.className = "btn-sm copy-btn";
+        copyBtn.innerHTML = '<span class="ic" aria-hidden="true">' + ICONS.clip + ICONS.check
+          + '</span><span><span class="lbl-idle">Copy path</span><span class="lbl-done">Copied</span></span>';
+        copyBtn.setAttribute("aria-label", "Copy path of " + file.label);
+        bindCopy(copyBtn, function () { return file.abs; });
+        var revealBtn = document.createElement("button");
+        revealBtn.type = "button";
+        revealBtn.className = "btn-sm";
+        revealBtn.textContent = "Show in folder";
+        revealBtn.setAttribute("aria-label", "Show " + file.label + " in its folder");
+        revealBtn.addEventListener("click", function () { openResult("result-folder", file.path, file.label); });
+        row.appendChild(openBtn);
+        row.appendChild(copyBtn);
+        row.appendChild(revealBtn);
+        li.appendChild(row);
+        list.appendChild(li);
+      });
+      wrap.appendChild(list);
+      out.appendChild(wrap);
+    });
+  }
+
+  function prefersReduced() {
+    return !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
   }
 
   function renderCheck(r) {
     var out = $("check-out");
     out.replaceChildren();
     if (r.missing_portfolio) {
-      out.appendChild(line("bad", "No portfolio.yaml found. Set up your data folder first (card 1)."));
+      out.appendChild(line("bad", "No portfolio.yaml found. Set your data folder first, in step 1."));
       return;
     }
     if (r.detail) out.appendChild(line("bad", r.detail));
@@ -257,8 +694,8 @@ footer { color: var(--muted); font-size: 12.5px; text-align: center; }
     r.properties.forEach(function (p) {
       var card = document.createElement("div");
       card.className = "prop " + p.state;
-      var title = document.createElement("div");
-      title.className = "prop-title";
+      var headRow = document.createElement("div");
+      headRow.className = "prop-head";
       var name = document.createElement("strong");
       name.textContent = p.name;
       var badge = document.createElement("span");
@@ -267,109 +704,298 @@ footer { color: var(--muted); font-size: 12.5px; text-align: center; }
         : p.state === "warning" ? "warnings"
         : p.state === "disabled" ? "disabled"
         : "needs fixing";
-      title.appendChild(name);
-      title.appendChild(badge);
-      card.appendChild(title);
+      headRow.appendChild(name);
+      headRow.appendChild(badge);
+      card.appendChild(headRow);
       p.errors.forEach(function (e) { card.appendChild(line("bad", "Fix: " + e)); });
       p.warnings.forEach(function (w) { card.appendChild(line("warn", "Warning: " + w)); });
+      (p.notes || []).forEach(function (n) { card.appendChild(line("muted", "Note: " + n)); });
       p.lines.forEach(function (l) { card.appendChild(line("muted", l)); });
       out.appendChild(card);
     });
+    announce(head);
   }
 
   function runCheck() {
     var btn = $("check-btn");
     btn.disabled = true;
     $("check-out").replaceChildren(line("muted", "Checking..."));
-    api("/api/check", {}).then(renderCheck).catch(function (err) {
-      $("check-out").replaceChildren(line("bad", "Check failed: " + err));
+    api("/api/check", {}).then(renderCheck).catch(function () {
+      $("check-out").replaceChildren(line("bad", "Check failed. The mortflow app may have been closed."));
     }).then(function () { btn.disabled = false; });
   }
 
-  function runNow() {
-    var btn = $("run-btn");
-    btn.disabled = true;
-    setMsg("run-state", "Running... this takes a few seconds.", null);
-    var log = $("run-log");
-    log.classList.remove("hidden");
-    log.textContent = "";
+  /* Run trail: stage states come from real pipeline log lines, never invented. */
+  function stageRows(log, job) {
+    var complete = /\[pipeline\] run complete/.test(log);
+    var workbookDone = /\[pipeline\] imported |\[workbook\] imported /.test(log);
+    var baselineStarted = /\[baseline\] Building/.test(log);
+    var portfolioStarted = /\[engine|\[tools\.portfolio\]/.test(log);
+    var summaryStarted = /\[tools\.portfolio\] summary page:/.test(log);
+    var rows = [];
+    if (state.hasWorkbook) {
+      rows.push({ id: "workbook", label: "Read the workbook", done: workbookDone || complete || portfolioStarted, active: false });
+    }
+    rows.push({ id: "baseline", label: "Build baselines", done: complete || portfolioStarted, active: baselineStarted && !portfolioStarted && !complete });
+    rows.push({ id: "portfolio", label: "Run your properties", done: complete || summaryStarted, active: portfolioStarted && !summaryStarted && !complete });
+    rows.push({ id: "summary", label: "Write the summary page", done: complete, active: summaryStarted && !complete });
+    var finished = job && job.running === false;
+    var succeeded = finished && job.ok === true;
+    var failed = finished && job.ok !== true;
+    var badMarked = false;
+    rows.forEach(function (row) {
+      if (row.done || succeeded) { row.state = "done"; return; }
+      if (failed) {
+        if (!badMarked) { row.state = "bad"; badMarked = true; } else { row.state = "pending"; }
+        return;
+      }
+      row.state = row.active ? "active" : "pending";
+    });
+    return rows;
+  }
+
+  function buildTrail() {
+    var trail = $("trail");
+    trail.replaceChildren();
+    stageRows("", { running: true }).forEach(function (row) {
+      var li = document.createElement("li");
+      li.setAttribute("data-stage", row.id);
+      li.setAttribute("data-state", "pending");
+      var mark = document.createElement("span");
+      mark.className = "mark";
+      mark.setAttribute("aria-hidden", "true");
+      mark.innerHTML = ICONS.dot;
+      var label = document.createElement("span");
+      label.className = "stage-label";
+      label.textContent = row.label;
+      li.appendChild(mark);
+      li.appendChild(label);
+      trail.appendChild(li);
+    });
+  }
+
+  function paintTrail(rows) {
+    rows.forEach(function (row) {
+      var li = document.querySelector('#trail li[data-stage="' + row.id + '"]');
+      if (!li) return;
+      li.setAttribute("data-state", row.state);
+      var mark = li.querySelector(".mark");
+      if (mark.getAttribute("data-icon") !== row.state) {
+        mark.setAttribute("data-icon", row.state);
+        mark.innerHTML = row.state === "done" ? ICONS.check
+          : row.state === "active" ? ICONS.spin
+          : row.state === "bad" ? ICONS.bad : ICONS.dot;
+      }
+      li.querySelector(".stage-label").setAttribute("title", row.label + ": " + row.state);
+    });
+  }
+
+  function timeText(sec) { return (Math.round(sec * 10) / 10).toFixed(1) + "s"; }
+
+  function startClock() {
+    state.tickStart = Date.now();
+    $("run-timer").hidden = false;
+    $("run-timer").textContent = "0.0s";
+    window.clearInterval(state.clock);
+    state.clock = window.setInterval(function () {
+      $("run-timer").textContent = timeText((Date.now() - state.tickStart) / 1000);
+    }, 100);
+  }
+
+  function stopClock(elapsed) {
+    window.clearInterval(state.clock);
+    state.clock = null;
+    if (typeof elapsed === "number" && elapsed > 0) $("run-timer").textContent = timeText(elapsed);
+  }
+
+  function setRunState(text, tone) {
+    var el = $("run-state");
+    el.textContent = text;
+    el.className = "run-state" + (tone === "good" ? " good" : tone === "bad" ? " bad" : "");
+  }
+
+  function showLog(show) {
+    $("run-log").hidden = !show;
+    $("log-toggle").setAttribute("aria-expanded", show ? "true" : "false");
+    $("log-toggle").textContent = show ? "Hide log" : "Show log";
+  }
+
+  function setBusy(busy) {
+    state.running = busy;
+    $("run-top").disabled = busy;
+    $("run-stop").hidden = !busy;
+    $("run-stop").disabled = false;
+    $("empty-run").disabled = busy;
+  }
+
+  function startRun() {
+    if (state.running) return;
+    state.hasRun = true;
+    state.hasWorkbook = !!(state.status && state.status.workbook_exists);
+    setBusy(true);
+    $("log-toggle").hidden = false;
+    buildTrail();
+    paintTrail(stageRows("", { running: true }));
+    $("run-log").textContent = "";
+    showLog(false);
+    startClock();
+    setRunState("Running. This usually takes a few seconds.", null);
+    var target = $("run");
+    if (target.scrollIntoView) {
+      target.scrollIntoView({ behavior: prefersReduced() ? "auto" : "smooth", block: "nearest" });
+    }
     api("/api/run", {}).then(function (r) {
-      log.textContent = r.log || "";
-      setMsg("run-state", r.ok
-        ? "Finished. Your results are below."
-        : "Something needs fixing. Read the log below, then press Check my files.",
-        r.ok);
-      return refresh().then(function () { if (r.ok) showResults(true); });
-    }).catch(function (err) {
-      setMsg("run-state", "Could not finish: " + err, false);
-    }).then(function () { btn.disabled = false; });
+      if (!r.started) {
+        setBusy(false);
+        stopClock();
+        setRunState(r.detail || "A run is already going.", "bad");
+        return;
+      }
+      window.clearInterval(state.pollTimer);
+      state.pollTimer = window.setInterval(pollJob, 450);
+    }).catch(function () {
+      setBusy(false);
+      stopClock();
+      setRunState("Could not start the run. The mortflow app may have been closed.", "bad");
+    });
   }
 
-  function openTarget(target, msgId) {
-    api("/api/open", { target: target }).then(function (r) {
-      setMsg(msgId || "folder-msg", r.ok ? "" : r.detail, r.ok);
-    }).catch(function (err) { setMsg(msgId || "folder-msg", String(err), false); });
+  function pollJob() {
+    api("/api/run/status").then(function (job) {
+      var log = job.log || "";
+      var logBox = $("run-log");
+      logBox.textContent = log;
+      if (job.running) logBox.scrollTop = logBox.scrollHeight;
+      paintTrail(stageRows(log, job));
+      if (job.running) return;
+      window.clearInterval(state.pollTimer);
+      state.pollTimer = null;
+      stopClock(job.elapsed);
+      setBusy(false);
+      if (job.ok) {
+        showLog(false);
+        setRunState("Finished in " + timeText(job.elapsed || 0) + ". Your results below are up to date.", "good");
+        announce("Run finished.");
+        refresh().then(reloadFrame);
+      } else {
+        showLog(true);
+        if (job.stopped) {
+          setRunState("Stopped. The part that did not finish is not updated.", "bad");
+        } else {
+          setRunState("The run stopped partway. The log below ends with the last thing that happened. Press Check my files to see what to fix.", "bad");
+        }
+        announce("Run stopped.");
+        refresh();
+      }
+    }).catch(function () {
+      window.clearInterval(state.pollTimer);
+      state.pollTimer = null;
+      stopClock();
+      setBusy(false);
+      setRunState("Lost contact with the mortflow app. Start it again with run.bat option 5.", "bad");
+    });
   }
 
+  function stopRun() {
+    $("run-stop").disabled = true;
+    api("/api/run/stop", {}).then(function (r) {
+      if (!r.ok) {
+        $("run-stop").disabled = false;
+        setRunState(r.detail || "No run is going.", "bad");
+      }
+    }).catch(function () { $("run-stop").disabled = false; });
+  }
+
+  /* Bindings */
+  bindCopy($("copy-data"), function () { return state.status ? state.status.data_folder : ""; });
+  bindCopy($("copy-out"), function () { return state.status ? state.status.out_folder : ""; });
+  $("run-top").addEventListener("click", startRun);
+  $("empty-run").addEventListener("click", startRun);
+  $("run-stop").addEventListener("click", stopRun);
+  $("log-toggle").addEventListener("click", function () { showLog($("run-log").hidden); });
   $("check-btn").addEventListener("click", runCheck);
-  $("run-btn").addEventListener("click", runNow);
 
   Array.prototype.forEach.call(document.querySelectorAll("[data-open]"), function (btn) {
     btn.addEventListener("click", function () {
       var target = btn.getAttribute("data-open");
-      openTarget(target, target === "workbook" ? "workbook-msg" : "folder-msg");
+      api("/api/open", { target: target }).then(function (r) {
+        setNote(target === "workbook" ? "workbook-msg" : "folder-msg", r.ok ? "" : r.detail, r.ok);
+      }).catch(function () { setNote("folder-msg", "Could not reach the mortflow app.", false); });
     });
   });
 
   $("toggle-setup").addEventListener("click", function () {
-    $("setup-form").classList.toggle("hidden");
-    setMsg("setup-msg", "", null);
+    $("setup-form").hidden = !$("setup-form").hidden;
+    setNote("setup-msg", "", null);
   });
-  $("cancel-setup").addEventListener("click", function () {
-    $("setup-form").classList.add("hidden");
+  $("banner-change").addEventListener("click", function () {
+    $("setup-form").hidden = false;
+    $("folders").scrollIntoView({ behavior: prefersReduced() ? "auto" : "smooth", block: "start" });
+    $("setup-data").focus();
   });
+  $("cancel-setup").addEventListener("click", function () { $("setup-form").hidden = true; });
   $("setup-form").addEventListener("submit", function (event) {
     event.preventDefault();
     var data = $("setup-data").value.trim();
     var out = $("setup-out").value.trim();
-    if (!data || !out) {
-      setMsg("setup-msg", "Fill in both folders first.", false);
-      return;
-    }
-    setMsg("setup-msg", "Saving...", null);
+    if (!data || !out) { setNote("setup-msg", "Fill in both folders first.", false); return; }
+    setNote("setup-msg", "Saving...", null);
     api("/api/setup", { data: data, out: out }).then(function (r) {
-      var okText = "Saved. Using these folders from now on." + (r.detail ? " (" + r.detail + ")" : "");
-      setMsg("setup-msg", r.ok ? okText : (r.detail || "Could not use those folders. The data folder must contain portfolio.yaml."), r.ok);
-      if (r.ok) return refresh();
-    }).catch(function (err) { setMsg("setup-msg", String(err), false); });
+      if (r.ok) {
+        setNote("setup-msg", "Saved. These folders are used from now on.", true);
+        $("setup-form").hidden = true;
+        refresh();
+      } else {
+        setNote("setup-msg", r.detail || "That folder could not be used. The data folder must contain portfolio.yaml.", false);
+      }
+    }).catch(function () { setNote("setup-msg", "Could not reach the mortflow app.", false); });
   });
 
   $("make-workbook").addEventListener("click", function () {
-    setMsg("workbook-msg", "Writing the workbook...", null);
-    api("/api/workbook-template", {}).then(function (r) {
-      if (r.ok) {
-        setMsg("workbook-msg", "Workbook created in your data folder. Open it, fill the yellow cells, save, then press Run mortflow.", true);
-        return refresh();
-      }
-      if (r.detail && r.detail.indexOf("already exists") >= 0) {
-        var force = window.confirm("The workbook already exists. Replace it with a fresh template? Your saved numbers in it would be lost.");
-        if (force) {
-          return api("/api/workbook-template", { force: true }).then(function (r2) {
-            setMsg("workbook-msg", r2.detail, r2.ok);
-            if (r2.ok) return refresh();
-          });
-        }
-        setMsg("workbook-msg", "Kept the existing workbook.", null);
-        return;
-      }
-      setMsg("workbook-msg", r.detail, false);
-    }).catch(function (err) { setMsg("workbook-msg", String(err), false); });
+    var exists = !!(state.status && state.status.workbook_exists);
+    var body = {};
+    if (exists) {
+      var sure = window.confirm("Replace the workbook with a fresh template? Your saved numbers in it would be lost.");
+      if (!sure) return;
+      body = { force: true };
+    }
+    setNote("workbook-msg", "Writing the workbook...", null);
+    api("/api/workbook-template", body).then(function (r) {
+      setNote("workbook-msg", r.ok ? "Workbook ready in your data folder. Open it, fill the yellow cells, save, then press Run mortflow." : r.detail, r.ok);
+      if (r.ok) refresh();
+    }).catch(function () { setNote("workbook-msg", "Could not reach the mortflow app.", false); });
   });
 
+  /* Highlight the step you are looking at in the rail. */
+  if ("IntersectionObserver" in window) {
+    var steps = ["folders", "workbook", "check", "run", "results", "files"];
+    var links = {};
+    Array.prototype.forEach.call(document.querySelectorAll(".steps a"), function (a) {
+      links[a.getAttribute("href").slice(1)] = a;
+    });
+    var seen = {};
+    var observer = new IntersectionObserver(function (entries) {
+      entries.forEach(function (entry) { seen[entry.target.id] = entry.isIntersecting; });
+      var current = steps.filter(function (id) { return seen[id]; })[0];
+      steps.forEach(function (id) {
+        if (id === current) links[id].setAttribute("aria-current", "true");
+        else links[id].removeAttribute("aria-current");
+      });
+    }, { rootMargin: "-12% 0px -60% 0px", threshold: 0 });
+    steps.forEach(function (id) { if ($(id)) observer.observe($(id)); });
+  }
+
+  filesEmptyTemplate = $("files-empty").cloneNode(true);
+  buildTrail();
+  paintTrail(stageRows("", { running: true }));
   refresh();
 })();
 </script>
 </body>
 </html>
+
+
+
+
 
 
