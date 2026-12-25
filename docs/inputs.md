@@ -1,0 +1,382 @@
+# Inputs: what mortflow needs and where it lives
+
+This is the one reference for every input mortflow reads. If you forget what
+goes where, read this page (or run `python -m tools.doctor`, which checks the
+same things against your actual data folder).
+
+**Short version:** every model input is **YAML or CSV**. There are no Excel
+inputs - workbooks are outputs only. One YAML file lists the properties
+(`portfolio.yaml`), each property has one `inputs.yaml` and (for a mortgage) one
+`actuals.csv`, and the lender rules live in `lenders/`. The tenancy file is
+optional and only used when tax is enabled.
+
+## 1. The data folder at a glance
+
+```text
+my-data/                          # the "data folder" (any name, any drive)
+├── portfolio.yaml                # the roster: which properties to run
+├── lenders/
+│   ├── <lender>.local.yaml       # your lender's rules (recommended; private)
+│   └── sample_lender.yaml        # fallback when <lender>.yaml is absent
+├── <property folder>/            # one folder per property, any name
+│   ├── inputs.yaml               # loan, contracts, valuation, settings
+│   ├── actuals.csv               # bank feed (mortgage properties only)
+│   └── tenancy.local.yaml        # optional; required when tax is on
+└── out/                          # outputs (configured separately)
+```
+
+`data_sample/` in this repository is a working example of every file. In your
+own data folder drop the `.sample` suffix (`inputs.yaml`, `actuals.csv`).
+
+## 2. Telling mortflow where the data is
+
+Pick one, highest priority first (see `docs/local_data.md` for detail):
+
+1. `python -m tools.setup_local --data <dir> --out <dir>` (writes the
+   git-ignored `paths.local.yaml`; recommended).
+2. Put your data at `data/` in the repo root (git-ignored; picked up
+   automatically when it holds a `portfolio.yaml`).
+3. Environment variables `MORTGAGE_DATA_DIR` and `MORTGAGE_OUT_DIR`.
+4. Command-line `--out` / `--portfolio` flags (highest priority when given).
+
+Check the wiring at any time with `python -m tools.setup_local --check`, then
+check the inputs themselves with `python -m tools.doctor`.
+
+## 3. Minimum you need: checklists
+
+### 3.1 `portfolio.yaml` (the roster)
+
+| Key | Required | Notes |
+| --- | --- | --- |
+| `portfolio_name` | no | Free text label |
+| `properties` | yes | List of property entries (below) |
+| `output.csv_subdir` | no | Sub-folder for the rollup CSVs (default `csv`) |
+
+Each entry in `properties`:
+
+| Key | Required | Notes |
+| --- | --- | --- |
+| `name` | yes | Display name and output slug (`Property A` -> `property-a`) |
+| `inputs` | yes | Path to the property's `inputs.yaml`, relative to `portfolio.yaml` |
+| `actuals` | mortgage only | Path to `actuals.csv`. **Omit for an owned-outright property** |
+| `property_kind` | no | `investment`, `primary`, `owned_outright` (keep it equal to `inputs.yaml` `meta.kind`) |
+| `enabled` | no | `true` to include in a run (default `false`) |
+| `out_dir` | no | Output sub-folder name (default: the slug of `name`) |
+| `tax_enabled` | no | Keep equal to `inputs.yaml` `meta.tax` / `tax.enabled` |
+| `sequence` | no | Whole number; lower runs first (default: file order) |
+
+Minimal example:
+
+```yaml
+portfolio_name: My Portfolio
+properties:
+  - name: Property A
+    property_kind: investment
+    inputs: property_a/inputs.yaml
+    actuals: property_a/actuals.csv
+    enabled: true
+    tax_enabled: true
+  - name: Property B
+    property_kind: primary
+    inputs: property_b/inputs.yaml
+    actuals: property_b/actuals.csv
+    enabled: true
+    tax_enabled: false
+  - name: Property C
+    property_kind: owned_outright
+    inputs: property_c/inputs.yaml
+    enabled: true
+    tax_enabled: false
+```
+
+> Kind and tax are currently declared in **both** `portfolio.yaml` and
+> `inputs.yaml`. Keep them agreeing; `tools.doctor` warns if they disagree.
+
+### 3.2 Mortgage property (`investment` or `primary`) - `inputs.yaml`
+
+The minimum facts (12):
+
+1. `meta.kind` - `investment` or `primary` (default `investment`)
+2. `loan.lender` - key of the lender profile, e.g. `boi`
+3. `loan.drawdown_amount`
+4. `loan.drawdown_date`
+5. `loan.total_term_months`
+6. `loan.property_value`
+7. `loan.first_payment_date`
+8. `loan.repayment_day` - a day of month `1`-`31` or `month_end`
+9. `loan.contracts` - at least one contract, each with `id`, `start_date`,
+   `rate`, `rate_type`; the first contract normally also carries `instalment`
+10. `modelling.end_date` - the modelling horizon
+11. `tax.enabled` (`true` for an investment let, `false` for your own home)
+12. For tax on: a tenancy file beside the inputs file (see 3.5)
+
+Minimal example (see `data_sample/property_a/inputs.sample.yaml` for a full one):
+
+```yaml
+meta:
+  property_id: property-a
+  name: "Property A"
+  kind: investment
+loan:
+  property_id: property-a
+  lender: boi
+  drawdown_amount: 495000
+  drawdown_date: 2024-03-26
+  total_term_months: 420
+  property_value: 550000
+  property_growth_pa: 0.03
+  repayment_day: 5
+  first_payment_date: 2024-08-14
+  contracts:
+    - id: A1
+      start_date: 2024-03-26
+      end_date: 2028-02-29
+      rate: 0.0365
+      rate_type: fixed
+      instalment: 2123.44
+    - id: A2
+      start_date: 2028-03-01
+      end_date: 2032-03-31
+      rate: 0.0475
+      rate_type: fixed
+      instalment: null          # derived via PMT at the refix
+    - id: A3
+      start_date: 2032-04-01
+      end_date: null            # open-ended final contract
+      rate: 0.0400
+      rate_type: variable
+      instalment: null
+strategy_at_refix: RecalculatePayment
+modelling:
+  end_date: 2059-04-05
+  day_count: ACT/365
+output:
+  currency: EUR
+tax:
+  enabled: true
+  tenancy_file: tenancy.local.yaml
+```
+
+**Contracts rules (validated by the loader):**
+
+- Each contract starts the day **after** the previous one ends (no gap, no
+  overlap). No end date is allowed only on the **last** contract.
+- `instalment` on the first contract is the agreed payment. A later contract
+  with `instalment: null` recomputes a PMT at the refix over the remaining term.
+- Optional per contract: `standing_overpayment` (`amount`, `start_date`,
+  `end_date`, `note`) for a recurring extra, and `payment_events`
+  (`type: payment_holiday`, `start_date`, `end_date`, `treatment:
+  interest_only|full_deferral`, `note`) for a payment break. Payment holidays
+  are parsed and validated today but not yet applied to the schedule.
+- Optional at `loan` level: `valuation_blocks` for revaluations
+  (`start`, `value`, `growth_pa`).
+
+### 3.3 Owned-outright property (valuation only)
+
+Required: `meta.kind: owned_outright`, `valuation.base_value` (> 0),
+`valuation.base_date`, and `modelling.end_date`. No `loan` block and no
+`actuals.csv`.
+
+Optional: `valuation.growth_pa` (default 0; `0.035` and `3.5` both mean 3.5%),
+`valuation.as_of_date` (deterministic portfolio snapshot date),
+`valuation.cost_basis_value` / `valuation.cost_basis_note` (reference-only
+acquisition cost), `valuation.blocks` (future revaluations), `output.currency`.
+
+```yaml
+meta:
+  property_id: property-c
+  name: "Property C"
+  kind: owned_outright
+valuation:
+  base_date: 2020-01-01
+  base_value: 10000000
+  growth_pa: 0.035
+  as_of_date: 2026-07-17
+output:
+  currency: PKR
+modelling:
+  end_date: 2045-01-01
+```
+
+### 3.4 Bank feed - `actuals.csv`
+
+| Column | Required | Notes |
+| --- | --- | --- |
+| `date` | yes | ISO date, e.g. `2024-08-14` |
+| `type` | yes | `Payment`, `Interest`, `Drawdown` (reconcile compares `Payment` and `Interest`) |
+| `amount` | yes | Signed: payments negative, interest and drawdown positive |
+| `run_balance` | no | Bank running balance, used by the reconcile tolerances |
+
+One row per transaction, chronological, UTF-8 CSV with a header row.
+
+### 3.5 Tenancy - `tenancy.local.yaml` (tax on only)
+
+Required per entry: `id` and `start`. Also read by the loader: `end` (`null` if
+ongoing), `rent_amount`, `rent_frequency` (default `monthly`), `pay_in_advance`,
+`rent_due_day` (day of month), `security_deposit`, `rtb` (`registered`,
+`registration_number`, `registration_date`), `rpz` (a free-form block recorded
+for audit), `admin_charges` (a free-form block recorded for audit). A top-level
+`policy.gaps_count_as_available` (default `true`) treats gaps between tenancies
+as available-to-let days.
+
+> The bundled sample writes `payment_day_of_month`; the loader reads
+> `rent_due_day`. `tools.doctor` warns about the unread spelling.
+
+Where it lives: `tax.tenancy_file` (default `tenancy.local.yaml`) relative to
+the property's `inputs.yaml`. When that file is missing the engine falls back to
+`tenancy.sample.yaml` beside it; `tools.doctor` warns when the fallback is used.
+
+### 3.6 Lender profile - `lenders/<lender>.local.yaml`
+
+Resolution order inside `<data folder>/lenders/`: `<lender>.local.yaml`, then
+`<lender>.yaml`, then `sample_lender.yaml`. `<lender>` is `loan.lender` in the
+property's `inputs.yaml`. A missing profile is a problem: the overpayment cap,
+breakage reference and payment-date convention are then unavailable.
+
+Keys read:
+
+| Key | Required | Notes |
+| --- | --- | --- |
+| `lender_id` | yes | Free text identifier |
+| `display_name` | no | Shown in output |
+| `rule_versions` | yes | At least one entry; the latest `effective_from` <= the anchor date wins |
+| `rule_versions[].effective_from` | yes | ISO date |
+| `rule_versions[].overpayment_cap` | no | `basis` (`percent_of_monthly_repayment`), `percent`, `floor_eur`, `rolls_over` |
+| `rule_versions[].breakage` | no | `formula` (reference text only) |
+| `rule_versions[].payment_date_convention` | no | `modified_following` (Irish business days) or `day_clamp` |
+| `rule_versions[].day_count` | no | `ACT/365` |
+| `money_market_rates` | no | `as_of`, `funding_rate`, `deposit_rate`, `note` - private; leave empty in a public repo |
+
+## 4. `inputs.yaml` key reference (every block)
+
+### `meta`
+| Key | Default | Notes |
+| --- | --- | --- |
+| `property_id` | `""` | Free identifier |
+| `name` | `""` | Display name (also drives the output slug) |
+| `kind` | `investment` | `investment` (aliases btl/rental/let), `primary` (residence/ppr/home), `owned_outright` (outright/owned) |
+| `mortgage` / `tax` / `valuation` | from kind | Per-module override (`true`/`false`); `*_enabled` spellings also read |
+
+Kind defaults: investment = mortgage on, tax on, valuation on; primary =
+mortgage on, tax off, valuation on; owned_outright = mortgage off, tax off,
+valuation on.
+
+### `loan` (mortgage properties)
+| Key | Required | Default | Notes |
+| --- | --- | --- | --- |
+| `lender` | recommended | - | Key into `<data>/lenders/` |
+| `drawdown_amount` | yes | - | New money advanced |
+| `drawdown_date` | yes | - | Value date / loan start |
+| `total_term_months` | yes | - | Contractual term |
+| `property_value` | yes | - | Valuation at drawdown (LTV) |
+| `property_growth_pa` | no | `0` | Decimal (`0.03`) or percent (`3`) |
+| `repayment_day` | no | `1` | Day of month 1-31 or `month_end` (used when no bank payment exists) |
+| `first_payment_date` | yes | - | Anchors the projected schedule |
+| `maturity_date` | no | - | Optional explicit maturity |
+| `contracts` | yes | - | List, see 3.2 and below |
+
+`loan.contracts[]`:
+
+| Key | Required | Notes |
+| --- | --- | --- |
+| `id` | yes | Contract label |
+| `start_date` / `end_date` | yes / last only | Contiguous dates; only the last may be `null` |
+| `rate` | yes | Decimal per annum (`0.0365`) |
+| `rate_type` | no | `fixed` (default) or `variable` |
+| `instalment` | first contract | Agreed monthly payment; `null` = recalculate a PMT at a refix |
+| `standing_overpayment` | no | `amount`, `start_date`, `end_date`, `note` |
+| `payment_events` | no | `type` (`payment_holiday`), `start_date`, `end_date`, `treatment` (`interest_only` / `full_deferral`), `note` |
+
+### Other blocks
+| Key | Meaning |
+| --- | --- |
+| `strategy_at_refix` | `RecalculatePayment` (default). Behaviour at a contract boundary with no stated instalment |
+| `lump_sums` | One-off overpayments: list of `{date, amount}` |
+| `bank.merge_standing_extra_into_payment` | `auto` (default) / `true` / `false`: fold the standing extra into an existing bank payment |
+| `bank.posting_order` | `debit_then_post` (default) or `post_then_debit` |
+| `reconcile.ok_abs_eur` | Tolerance for a model-vs-bank row to read OK (default `0.01`) |
+| `reconcile.snapshots` | List of `{date, balance}` portal snapshots |
+| `output.write_excel` / `write_csv` / `include_daily_events` | Booleans, all default `true` |
+| `output.currency` | ISO code, default `EUR` (sets the workbook money format and the rollup grouping) |
+| `output.csv_subdir` | CSV sub-folder name, default `csv`; empty string = flat layout |
+| `modelling.end_date` | Modelling horizon (required for an owned-outright property) |
+| `modelling.day_count` | `ACT/365` (informational; the accrual divisor is /365) |
+| `tax.enabled` | Turn the Form 11 tax outputs on/off |
+| `tax.tenancy_file` | Tenancy file name beside `inputs.yaml` (default `tenancy.local.yaml`) |
+| `tax.deductible_percentage_by_year` | `{default: 1.0, <year>: <pct>}` scaling the allowable interest |
+| `tax.audit.write_monthly` | Write the month-level tax audit (default `true`) |
+| `attribution.payment_unattributed_ok_abs_eur` | Difference tolerance (default `0.01`) |
+| `valuation` | Owned-outright block, see 3.3 |
+| `loan.valuation_blocks` | Revaluation blocks `{start, value, growth_pa}` for a mortgage property |
+
+## 5. Keys that do nothing (yet) or are retired
+
+`tools.doctor` lists these for your file so a setting that looks active is
+never a surprise.
+
+**Parsed but not applied / not read (notes, harmless):**
+
+| Key | Status |
+| --- | --- |
+| `bank.day_count`, `bank.rounding_decimals`, `bank.interest_posting_rule` | Not read |
+| `bank.payment_holidays` | Parsed and validated, not yet applied to the schedule |
+| `output.locale` | Recorded, not used for formatting |
+| `tax.jurisdiction`, `tax.use_posting_date_for_year`, `tax.deductible_windows` | Not read |
+| `contracts[].follow_on`, `contracts[].overpayment_cap_override`, `contracts[].breakage_override` | Parsed, not yet applied |
+
+**Retired / legacy (warnings - migrate when convenient):**
+
+| Key | Replace with |
+| --- | --- |
+| `loan.overpayment_cap_pct` | Nothing: the cap comes from the lender profile (`lenders/<lender>.local.yaml`) |
+| `rate_blocks` | `loan.contracts` |
+| `overpay_rules` | `loan.contracts[].standing_overpayment` |
+| `contractual_ladder` (root or `loan`) | `loan.contracts[].instalment` |
+| `meta.mode` | `meta.kind` |
+| `loan.property_price` | `loan.property_value` |
+| `loan.principal_at_drawdown` | `loan.drawdown_amount` |
+| `loan.known_first_payment` | `loan.contracts[0].instalment` |
+| `loan.repayment_day_default` | `loan.repayment_day` |
+
+Unknown blocks and keys are ignored by the loader; `tools.doctor` names them.
+
+## 6. Command cheat-sheet
+
+| Goal | Command |
+| --- | --- |
+| Point at your data (once) | `python -m tools.setup_local --data <dir> --out <dir>` |
+| See where mortflow will read/write | `python -m tools.setup_local --check` |
+| Check the inputs before a run | `python -m tools.doctor` (or `--portfolio <path>`) |
+| Run everything (baseline + portfolio + run record) | `python -m tools.pipeline` |
+| Run one property | `python -m tools.pipeline --stage portfolio --only "Property A"` |
+| Rollup only | `python -m tools.portfolio --portfolio <data>/portfolio.yaml` |
+| Contract-only baseline | `python -m tools.baseline --portfolio <data>/portfolio.yaml --strict-baseline` |
+| Single property, low level | `python -m src.engine --inputs <inputs.yaml> --actuals <actuals.csv> --out <dir>` |
+| Bundled sample | `run_sample.bat` (Windows) or `python -m tools.pipeline` with no config |
+
+## 7. Typical errors and what they mean
+
+| Message | Fix |
+| --- | --- |
+| `no portfolio file at ...` (doctor, exit 2) | Point `--data` at the folder that holds `portfolio.yaml` |
+| `mortgage module is enabled but the 'loan' block is missing` | Add `loan:` or set the kind to `owned_outright` |
+| `the 'contracts' array is present but empty` | Add at least one contract, or remove `contracts` if using the legacy schema |
+| `contracts are not contiguous: ... expected ... to start ...` | Make each contract start the day after the previous one ends |
+| `contract 'X' has no end_date but is not the last contract` | Only the final contract may be open-ended |
+| `Unknown property kind '...'` | Use `investment`, `primary` or `owned_outright` (or an alias) |
+| `repayment_day ... is not a day of month or 'month_end'` | Use `1`-`31` or `month_end` |
+| `valuation-only run needs a positive base value and a base date` | Add `valuation.base_value` and `valuation.base_date` |
+| `valuation-only run needs a modelling horizon` | Add `modelling.end_date` |
+| `lender profile '...' not found under ...` | Add `<data>/lenders/<lender>.local.yaml` or fix `loan.lender` |
+| `--actuals is required for a mortgage-enabled property` | Pass `--actuals` or list `actuals:` in `portfolio.yaml` |
+| `actuals.csv is missing column(s) ...` (doctor) | Export the bank feed with `date`, `type`, `amount` columns |
+| `tax is enabled but no tenancy file exists` (doctor) | Add `tenancy.local.yaml` beside `inputs.yaml` or set `tax.enabled: false` |
+
+## 8. Privacy
+
+Your real data belongs outside Git: keep it in a private folder (or the
+git-ignored `data/`) and never commit addresses, identifiers, `*.local.yaml`
+files or outputs. See `docs/privacy.md` for the rules and the audit command.
+
+
+

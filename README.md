@@ -39,7 +39,7 @@ mortflow/
 │   └── lenders/                # Sample lender profile (committed, illustrative)
 │       └── sample_lender.yaml
 ├── data/                       # Your real data (gitignored; the default data folder when it holds portfolio.yaml)
-├── docs/                       # Technical docs (local_data.md, privacy.md, pipeline_runs.md, refactor_history.md and the model docs)
+├── docs/                       # Technical docs (inputs.md, local_data.md, privacy.md, pipeline_runs.md, refactor_history.md and the model docs)
 ├── src/
 │   ├── engine/                 # Core daily ACT/365 engine package
 │   │   ├── __init__.py         # Re-export facade: the public API (run_engine, loaders, dataclasses)
@@ -70,6 +70,7 @@ mortflow/
 │   ├── audit_public.py         # Public-repo privacy guard (tracked paths + identifiers)
 │   ├── baseline.py             # Baseline builder (portfolio or single)
 │   ├── bench_engine.py         # Dev-only timing probe for load + simulation
+│   ├── doctor.py               # Preflight: checks a data folder's inputs and wiring
 │   ├── pipeline.py             # Ordered pipeline (baseline then portfolio) + run record
 │   ├── portfolio.py            # Portfolio runner + summary formatter
 │   ├── rebaseline_golden.py    # Re-captures the locked golden fixtures (dry run by default)
@@ -242,7 +243,13 @@ Portfolio entries run in `portfolio.yaml` file order by default; an optional `se
 - **`portfolio.yaml`** – list of properties with pointers to inputs and actuals. Toggle `enabled: true/false` to control portfolio inclusion, or add metadata (e.g. `property_kind`, `tax_enabled`) for reporting.
 - **`paths.local.yaml`** – gitignored per-machine data and output locations (`data_dir`, `out_dir`). Write it with `python -m tools.setup_local`, or copy `paths.sample.yaml` and edit it.
 
-See `data_sample/` for the expected format and schema of each file type.
+**`docs/inputs.md`** is the single reference for every input: what goes in each file, the required facts per property kind, the full key table, and the typical error messages. Check a data folder against it before a run with:
+
+```bash
+python -m tools.doctor
+```
+
+`doctor` prints the resolved data/out folders, every enabled property's effective settings, and any missing files, unknown keys, retired keys or inert keys. It writes nothing and exits non-zero when something must be fixed. See `data_sample/` for a working example of each file type.
 
 ---
 
@@ -253,7 +260,7 @@ The pytest suite covers reconciliation tolerances, interest accrual, valuation b
 ```bash
 python -m pytest
 ```
-Expected: **301 passed, 0 skipped, 0 failed**.
+Expected: **308 passed, 0 skipped, 0 failed**.
 
 The parametrised behaviour tests always run against the bundled `data_sample/` folder, whatever a local `paths.local.yaml` points to; set `MORTGAGE_TEST_DATA_DIR` to run them against another data folder on purpose. The golden master (`tests/fixtures/golden/`) and the characterisation tests stay pinned to the sample either way. After an intentional change that moves locked outputs, re-capture the fixtures with `python -m tools.rebaseline_golden` (dry run) and `--apply`.
 
@@ -305,7 +312,7 @@ The occupancy ratio comes from the tenancy dates (days let, plus gaps between te
 | v2.2.0 | 2026-07-17 | Overpayment cap (compute and flag). The BOI voluntary-overpayment allowance is now computed in real euros per property (max(10% of the monthly instalment, EUR 65 floor), resolved from the effective-dated lender profile) and emitted as the additive `overpayment_cap_allowance_eur` monthly column. Three further additive columns report the per-payment headroom, an ok / approaching / breached flag (amber trip point at 90% of the allowance, a single named constant), and a context-only lifetime cumulative. The allowance, headroom, and flag are surfaced on the per-property Summary sheet and the portfolio rollup. Engine maths byte-identical to v2.1.0: only additive columns and presentation rows changed; golden masters re-baselined once for the new column set. Tests: 171 passed, 4 skipped. Rollback v2.1.0. |
 
 
-**Since v2.2.0 (on `main`, unreleased):** `python -m tools.setup_local` plus `docs/local_data.md` and the gitignored `data/` default; baseline runs now apply the lender profile (five baseline fixtures re-baselined, `tools/rebaseline_golden.py` added); test discovery pinned to `data_sample/`; ruff config and a GitHub Actions workflow; refreshed stale doc status; engine modules reorganised (schema, monthly assembly and CLI split behind unchanged import paths, phase history moved to `docs/refactor_history.md`) with no change to any figure, column, file name or fixture and `run_engine` roughly nine times faster on the sample, plus a dev-only timing probe `tools/bench_engine.py`. Rollback reference remains `v2.2.0`.
+**Since v2.2.0 (on `main`, unreleased):** `python -m tools.setup_local` plus `docs/local_data.md` and the gitignored `data/` default; baseline runs now apply the lender profile (five baseline fixtures re-baselined, `tools/rebaseline_golden.py` added); test discovery pinned to `data_sample/`; ruff config and a GitHub Actions workflow; refreshed stale doc status; engine modules reorganised (schema, monthly assembly and CLI split behind unchanged import paths, phase history moved to `docs/refactor_history.md`) with no change to any figure, column, file name or fixture and `run_engine` roughly nine times faster on the sample, plus a dev-only timing probe `tools/bench_engine.py`; the public-repo privacy scrub and audit (`docs/privacy.md`, `python -m tools.audit_public`); and the inputs reference plus preflight checker (`docs/inputs.md`, `python -m tools.doctor`). Rollback reference remains `v2.2.0`.
 
 ---
 
