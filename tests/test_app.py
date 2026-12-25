@@ -159,13 +159,13 @@ def test_results_serves_pages_and_csv(running_app):
     """GET /results/<path> serves files inside the output folder typed correctly."""
     url, out = running_app
     (out / "start_here.html").write_text("<h1>Summary</h1>", encoding="utf-8")
-    (out / "csv").mkdir()
-    (out / "csv" / "portfolio_summary.csv").write_text("a,b\n1,2\n", encoding="utf-8")
+    (out / "portfolio" / "csv").mkdir(parents=True)
+    (out / "portfolio" / "csv" / "portfolio_summary.csv").write_text("a,b\n1,2\n", encoding="utf-8")
     status, raw, headers = _request(url + "results/start_here.html")
     assert status == 200
     assert raw.decode("utf-8") == "<h1>Summary</h1>"
     assert "text/html" in headers.get("Content-Type", "")
-    status, raw, headers = _request(url + "results/csv/portfolio_summary.csv")
+    status, raw, headers = _request(url + "results/portfolio/csv/portfolio_summary.csv")
     assert status == 200
     assert "text/csv" in headers.get("Content-Type", "")
 
@@ -263,17 +263,21 @@ def test_results_lists_portfolio_and_property_files(monkeypatch, tmp_path):
         encoding="utf-8",
     )
     out = tmp_path / "out"
-    (out / "csv").mkdir(parents=True)
+    (out / "portfolio" / "csv").mkdir(parents=True)
     (out / "runs").mkdir()
     (out / "excel-flat" / "csv").mkdir(parents=True)
+    (out / "excel-flat" / "baseline" / "csv").mkdir(parents=True)
     (out / "start_here.html").write_text("<h1>Summary</h1>", encoding="utf-8")
-    (out / "portfolio_summary.xlsx").write_bytes(b"x")
-    (out / "csv" / "portfolio_summary.csv").write_text("a\n1\n", encoding="utf-8")
-    (out / "csv" / "portfolio_totals_by_currency.csv").write_text("a\n1\n", encoding="utf-8")
+    (out / "README.txt").write_text("guide", encoding="utf-8")
+    (out / "portfolio" / "portfolio_summary.xlsx").write_bytes(b"x")
+    (out / "portfolio" / "portfolio_baseline_kpis.xlsx").write_bytes(b"x")
+    (out / "portfolio" / "csv" / "portfolio_summary.csv").write_text("a\n1\n", encoding="utf-8")
+    (out / "portfolio" / "csv" / "portfolio_totals_by_currency.csv").write_text("a\n1\n", encoding="utf-8")
     (out / "excel-flat" / "excel-flat_model.xlsx").write_bytes(b"x")
-    (out / "excel-flat" / "baseline_kpis.xlsx").write_bytes(b"x")
     (out / "excel-flat" / "csv" / "schedule_monthly.csv").write_text("a\n1\n", encoding="utf-8")
     (out / "excel-flat" / "csv" / "tax_year.csv").write_text("a\n1\n", encoding="utf-8")
+    (out / "excel-flat" / "baseline" / "baseline_kpis.xlsx").write_bytes(b"x")
+    (out / "excel-flat" / "baseline" / "csv" / "baseline_monthly.csv").write_text("a\n1\n", encoding="utf-8")
     (out / "runs" / "run_1.csv").write_text("ignored", encoding="utf-8")
     with _server_for(monkeypatch, tmp_path, data) as (url, _unused):
         status, result = _json(url + "api/results")
@@ -285,12 +289,20 @@ def test_results_lists_portfolio_and_property_files(monkeypatch, tmp_path):
     labels = [f["label"] for f in portfolio]
     assert "Portfolio summary workbook" in labels
     assert "Totals by property" in labels
-    assert all(f["path"].startswith(("portfolio_", "csv/")) for f in portfolio)
+    assert all(f["path"].startswith("portfolio/") for f in portfolio)
     flat = result["groups"][1]["files"]
     by_label = {f["label"]: f for f in flat}
     assert by_label["Model workbook (all schedules)"]["path"] == "excel-flat/excel-flat_model.xlsx"
     assert by_label["Monthly schedule (CSV)"]["path"] == "excel-flat/csv/schedule_monthly.csv"
+    assert by_label["Baseline KPIs workbook"]["path"] == "excel-flat/baseline/baseline_kpis.xlsx"
     assert by_label["Baseline KPIs workbook"]["kind"] == "workbook"
+    assert by_label["Baseline monthly schedule (CSV)"]["path"] == (
+        "excel-flat/baseline/csv/baseline_monthly.csv"
+    )
+    flat_labels = [f["label"] for f in flat]
+    # Main outputs first, baseline copies last.
+    assert flat_labels.index("Model workbook (all schedules)") < flat_labels.index("Monthly schedule (CSV)")
+    assert flat_labels.index("Monthly schedule (CSV)") < flat_labels.index("Baseline KPIs workbook")
     assert all("runs" not in f["path"] for f in flat)
     assert all(Path(f["abs"]).is_absolute() for f in flat)
 

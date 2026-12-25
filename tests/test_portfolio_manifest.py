@@ -53,7 +53,7 @@ def _run_portfolio(manifest_path: Path, out_dir: Path, monkeypatch, only: Option
     # property) writes nothing, which is a valid empty result, so a missing
     # file is returned as an empty frame with the locked columns rather than
     # raising a FileNotFoundError.
-    summary_csv = out_dir / "csv" / "portfolio_summary.csv"
+    summary_csv = out_dir / "portfolio" / "csv" / "portfolio_summary.csv"
     if not summary_csv.exists():
         return pd.DataFrame(columns=portfolio.LOCKED_SUMMARY_COLUMNS)
     return pd.read_csv(summary_csv)

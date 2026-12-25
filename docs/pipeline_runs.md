@@ -30,7 +30,11 @@ The property-level sequence is therefore:
 
 Both stages are the real tool commands, so a pipeline run writes exactly the
 files a manual run writes. The pipeline adds only the run record under
-`<out>/runs/`.
+`<out>/runs/`. Outputs are grouped by owner: `<out>/portfolio/` holds the
+portfolio-wide workbooks and `csv/`; each property's frozen baseline lives in
+`<out>/<slug>/baseline/`; the model outputs stay in `<out>/<slug>/` and
+`<out>/<slug>/csv/`; and the portfolio stage also writes `start_here.html` and
+`README.txt` at the output root.
 
 ## Usage
 
@@ -137,9 +141,12 @@ Each entry in `steps` has:
 Paths inside the output root are recorded relative to it; inputs that live
 elsewhere (the portfolio and the per-property inputs and actuals) are recorded
 with their absolute path. A stage's outputs are the files it owns: for
-`baseline`, every `baseline*` file plus the top-level
-`portfolio_baseline_kpis.xlsx`; for `portfolio`, every other file under each
-property folder plus the portfolio summary workbook and CSVs.
+`baseline`, each property's `baseline/` folder plus
+`portfolio/portfolio_baseline_kpis.xlsx`; for `portfolio`, every other file
+under each property folder plus `portfolio/portfolio_summary.xlsx`,
+`portfolio/csv/portfolio_summary.csv`,
+`portfolio/csv/portfolio_totals_by_currency.csv`, `start_here.html` and
+`README.txt`.
 
 Example (trimmed):
 
@@ -161,7 +168,7 @@ Example (trimmed):
       "targets": ["property-a", "property-b"],
       "started_at": "2026-12-24T17:40:15+00:00", "duration_s": 1.1814,
       "inputs": [{"path": "data_sample/portfolio.yaml", "sha256": "8822091d...", "bytes": 1813}],
-      "outputs": [{"path": "property-a/baseline_kpis.xlsx", "sha256": "70f328ad...", "bytes": 5203}],
+      "outputs": [{"path": "property-a/baseline/baseline_kpis.xlsx", "sha256": "70f328ad...", "bytes": 5203}],
       "detail": {"returncode": 0}
     }
   ]

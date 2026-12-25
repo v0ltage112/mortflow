@@ -45,7 +45,13 @@ from src.engine.kinds import is_valuation_only_entry
 from src.metrics import compute_baseline_kpis
 # Path resolver: output root and per-property paths come from the config
 # layer instead of being assumed relative to the current working directory.
-from src.paths import resolve_data_dir, resolve_out_dir, resolve_relative
+from src.paths import (
+    BASELINE_DIRNAME,
+    PORTFOLIO_OUT_DIRNAME,
+    resolve_data_dir,
+    resolve_out_dir,
+    resolve_relative,
+)
 
 
 # ---------------- utilities ----------------
@@ -138,15 +144,31 @@ def _sanitize_for_strict_baseline(cfg: dict) -> dict:
     return c
 
 
-def _write_outputs(out_dir: Path, monthly, reconcile, events, csv_subdir: str) -> None:
-    """Write the three frozen baseline CSVs into the property's csv/ sub-folder.
+_LEGACY_BASELINE_FILES = (
+    "baseline_kpis.xlsx",
+    "baseline.effective.inputs.yaml",
+    "csv/baseline_monthly.csv",
+    "csv/baseline_reconcile.csv",
+    "csv/baseline_events_daily.csv",
+)
 
-    The baseline CSVs are demoted into ``csv_subdir`` (default
-    "csv"), matching the engine writer paths, so a property folder shows the
-    baseline_kpis.xlsx and the effective-inputs YAML at its root and the frozen
-    CSVs under csv/. An empty csv_subdir restores the old flat layout. CSV
-    contents are unchanged, so the golden master (which compares CSV values)
-    stays green.
+
+def _remove_legacy_baseline(prop_dir: Path) -> None:
+    """Delete baseline files an older version wrote beside the model workbook."""
+    for rel in _LEGACY_BASELINE_FILES:
+        target = prop_dir / rel
+        if target.is_file():
+            target.unlink()
+
+
+def _write_outputs(out_dir: Path, monthly, reconcile, events, csv_subdir: str) -> None:
+    """Write the three frozen baseline CSVs into this baseline folder's csv/ sub-folder.
+
+    ``out_dir`` is the property's ``baseline/`` folder (or a test's own output
+    folder). The frozen CSVs land under ``csv_subdir`` (default "csv"), so the
+    baseline folder shows baseline_kpis.xlsx and the effective-inputs YAML at its
+    root and the frozen CSVs under csv/. An empty csv_subdir keeps them at the
+    root. CSV contents are unchanged, so the golden master stays green.
     """
     out_dir.mkdir(parents=True, exist_ok=True)
     # The frozen CSVs go under csv_subdir; an empty value keeps them at out_dir.
@@ -180,9 +202,9 @@ def _run_single(inputs_path: Path, actuals_path: Path, out_dir: Path, *, strict_
     actuals = load_actuals(actuals_path)
     monthly, reconcile, events = run_engine(inputs, actuals)
 
-    # Route the frozen CSVs into the property's csv/ sub-folder
+    # Route the frozen CSVs into this baseline folder's csv/ sub-folder
     # (the knob the schema parsed onto inputs.output). The KPI workbook and the
-    # effective-inputs YAML below stay at the property root.
+    # effective-inputs YAML stay at the baseline folder's root.
     _write_outputs(out_dir, monthly, reconcile, events, inputs.output.csv_subdir)
 
     # KPIs (BC: pass inputs/monthly/events for richer fields, e.g. as_of_date)
@@ -253,7 +275,11 @@ def main(argv=None):
             # relative entries do not depend on the current working directory.
             in_path = resolve_relative(args.portfolio, p["inputs"])
             ac_path = resolve_relative(args.portfolio, p["actuals"])
-            out_dir = out_root / _slug(p.get("out_dir", name))
+            prop_dir = out_root / _slug(p.get("out_dir", name))
+            # The frozen baseline lives in its own baseline/ folder beside the
+            # model workbook, so the property folder shows model outputs and
+            # the baseline separately.
+            out_dir = prop_dir / BASELINE_DIRNAME
             # Plain ASCII arrow: a Windows console on the legacy code page
             # (cp1252) cannot encode a non-ASCII character and the print would
             # crash the run with UnicodeEncodeError.
@@ -262,10 +288,17 @@ def main(argv=None):
                 k = _run_single(in_path, ac_path, out_dir, strict_baseline=args.strict_baseline)
             except (ValueError, FileNotFoundError) as exc:
                 _friendly_stop(name, exc)
+            _remove_legacy_baseline(prop_dir)
             rows.append({"property_name": name, "property_kind": kind} | k)
 
-        # Portfolio-level sheet for quick comparison
-        pd.DataFrame(rows).to_excel(out_root / "portfolio_baseline_kpis.xlsx", index=False)
+        # Portfolio-level sheet for quick comparison, with the other
+        # portfolio-wide reports under portfolio/.
+        portfolio_dir = out_root / PORTFOLIO_OUT_DIRNAME
+        portfolio_dir.mkdir(parents=True, exist_ok=True)
+        pd.DataFrame(rows).to_excel(portfolio_dir / "portfolio_baseline_kpis.xlsx", index=False)
+        legacy_portfolio = out_root / "portfolio_baseline_kpis.xlsx"
+        if legacy_portfolio.is_file():
+            legacy_portfolio.unlink()
         print(f"Wrote portfolio baselines to: {out_root}")
         return
 
@@ -273,7 +306,7 @@ def main(argv=None):
     if not args.inputs or not args.actuals:
         ap.error("--inputs and --actuals are both required when not using --portfolio")
 
-    out_dir = out_root / _slug(args.inputs.parent.name)
+    out_dir = out_root / _slug(args.inputs.parent.name) / BASELINE_DIRNAME
     # Plain ASCII arrow: see the comment on the batch-mode line above.
     print(f"[baseline] Building {'STRICT ' if args.strict_baseline else ''}baseline (single) -> {out_dir}")
     try:

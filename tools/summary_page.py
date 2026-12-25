@@ -25,7 +25,10 @@ from html import escape
 from pathlib import Path
 from typing import Dict, Iterable, List, Optional, Sequence
 
+from src.paths import BASELINE_DIRNAME, PORTFOLIO_OUT_DIRNAME
+
 PAGE_FILENAME = "start_here.html"
+GUIDE_FILENAME = "README.txt"
 
 _CURRENCY_SYMBOLS = {"EUR": "€", "GBP": "£", "USD": "$"}
 
@@ -388,9 +391,9 @@ def render_summary_page(entries: Sequence[Dict], totals) -> str:
         f'<section class="defs"><h2>What the numbers mean</h2><dl>{defs}</dl></section>'
         "<footer><p>This is a model built from the figures you entered and your bank "
         "records. It is not financial advice.</p>"
-        "<p>Everything else is in this folder: <code>portfolio_summary.xlsx</code> for "
-        "the full table, a <code>csv</code> folder beside each property, and "
-        "<code>property-..._model.xlsx</code> for each full workbook.</p></footer>"
+        "<p>Everything else is in this folder: the <code>portfolio</code> folder for "
+        "the full table, one folder per property with its workbook and <code>csv</code> "
+        "schedules, and <code>README.txt</code> for a map of the folder.</p></footer>"
         "</main></body></html>\n"
     )
 
@@ -402,6 +405,52 @@ def write_summary_page(out_root: Path, entries: Sequence[Dict], totals) -> Path:
     page = out_root / PAGE_FILENAME
     page.write_text(render_summary_page(entries, totals), encoding="utf-8")
     return page
+
+
+def render_output_guide(folders: Sequence[str]) -> str:
+    """Return the plain-English map of the output folder (written as README.txt)."""
+    rows: List[tuple] = [
+        (
+            PORTFOLIO_OUT_DIRNAME + "/",
+            "totals for the whole portfolio: portfolio_summary.xlsx, csv/, "
+            "portfolio_baseline_kpis.xlsx",
+        ),
+    ]
+    for folder in folders:
+        rows.append(
+            (folder + "/", "one property: its model workbook, its csv/ schedules and its baseline/")
+        )
+    rows.append(("runs/", "one folder per run (history; safe to ignore)"))
+    width = max(len(name) for name, _ in rows)
+    lines = [
+        "mortflow outputs",
+        "",
+        "Open start_here.html first: one plain-English page for the whole portfolio.",
+        "",
+        "In this folder:",
+    ]
+    for name, description in rows:
+        lines.append(f"  {name:<{width}}  {description}")
+    lines += [
+        "",
+        "Inside a property folder:",
+        "  <slug>_model.xlsx   the full model workbook (all schedules)",
+        "  csv/                the same schedules as CSV files",
+        f"  {BASELINE_DIRNAME}/           the frozen contract-only baseline for comparison",
+        "",
+        "Every run rewrites these files. Change your workbook or data folder and run again.",
+        "",
+    ]
+    return "\n".join(lines)
+
+
+def write_output_guide(out_root: Path, folders: Sequence[str]) -> Path:
+    """Write ``README.txt`` (a plain map of the output folder) and return its path."""
+    out_root = Path(out_root)
+    out_root.mkdir(parents=True, exist_ok=True)
+    guide = out_root / GUIDE_FILENAME
+    guide.write_text(render_output_guide(folders), encoding="utf-8")
+    return guide
 
 
 

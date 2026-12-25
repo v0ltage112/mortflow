@@ -47,7 +47,12 @@ if str(_REPO_ROOT) not in sys.path:
 
 import yaml  # noqa: E402
 
-from src.paths import resolve_data_dir_with_source, resolve_out_dir_with_source  # noqa: E402
+from src.paths import (  # noqa: E402
+    BASELINE_DIRNAME,
+    PORTFOLIO_OUT_DIRNAME,
+    resolve_data_dir_with_source,
+    resolve_out_dir_with_source,
+)
 from tools import doctor, setup_local  # noqa: E402
 from tools.open_results import _open_path  # noqa: E402
 
@@ -389,47 +394,45 @@ def _result_entry(path: Path, out_dir: Path) -> Dict[str, Any]:
     }
 
 
-def _sort_results(paths: List[Path]) -> List[Path]:
-    """Order workbooks first, main outputs before baseline copies."""
-    return sorted(
-        paths,
-        key=lambda p: (
-            p.suffix.lower() != ".xlsx",
-            "baseline" in p.as_posix().lower(),
-            str(p).lower(),
-        ),
-    )
+def _sort_results(paths: List[Path], out_dir: Path) -> List[Path]:
+    """Order main outputs first (workbooks, then CSVs), baseline files last."""
+    def key(p: Path) -> tuple:
+        try:
+            rel = p.resolve().relative_to(out_dir.resolve()).parts
+        except ValueError:
+            rel = p.parts
+        is_baseline = BASELINE_DIRNAME in rel or "baseline" in p.name.lower()
+        return (is_baseline, p.suffix.lower() != ".xlsx", str(p).lower())
+
+    return sorted(paths, key=key)
 
 
 def _results() -> Dict[str, Any]:
-    """List generated files grouped as Portfolio then one group per property."""
+    """List generated files: Portfolio (portfolio/) first, then one group per property."""
     data_dir, _ = resolve_data_dir_with_source()
     out_dir, _ = resolve_out_dir_with_source()
     names = _folder_display_names(data_dir)
     groups: List[Dict[str, Any]] = []
-    top_files: List[Path] = []
-    top_csv = out_dir / "csv"
-    if top_csv.is_dir():
-        top_files += [
-            p for p in top_csv.iterdir()
-            if p.is_file() and p.suffix.lower() in {".csv", ".xlsx"}
+    portfolio_root = out_dir / PORTFOLIO_OUT_DIRNAME
+    if portfolio_root.is_dir():
+        portfolio_files = [
+            p for p in portfolio_root.rglob("*")
+            if p.is_file() and p.suffix.lower() in {".xlsx", ".csv"}
         ]
-    if out_dir.is_dir():
-        top_files += [
-            p for p in out_dir.iterdir()
-            if p.is_file() and p.suffix.lower() == ".xlsx"
-        ]
-    if top_files:
-        groups.append({
-            "name": "Portfolio",
-            "folder": "",
-            "files": [_result_entry(p, out_dir) for p in _sort_results(top_files)],
-        })
+        if portfolio_files:
+            groups.append({
+                "name": "Portfolio",
+                "folder": PORTFOLIO_OUT_DIRNAME,
+                "files": [
+                    _result_entry(p, out_dir)
+                    for p in _sort_results(portfolio_files, out_dir)
+                ],
+            })
     if out_dir.is_dir():
         for folder in sorted(out_dir.iterdir()):
             if (
                 not folder.is_dir()
-                or folder.name in {"runs", "csv"}
+                or folder.name in {"runs", "csv", PORTFOLIO_OUT_DIRNAME}
                 or folder.name.startswith(".")
             ):
                 continue
@@ -443,7 +446,8 @@ def _results() -> Dict[str, Any]:
                 "name": names.get(folder.name, _pretty_folder(folder.name)),
                 "folder": folder.name,
                 "files": [
-                    _result_entry(p, out_dir) for p in _sort_results(files)
+                    _result_entry(p, out_dir)
+                    for p in _sort_results(files, out_dir)
                 ],
             })
     return {

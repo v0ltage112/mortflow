@@ -114,6 +114,32 @@ A configured folder that does not exist is ignored, with a message on stderr, ra
 
 Because the defaults point at the bundled sample data, a fresh clone runs with zero configuration. To use your own data, pick one of the routes below. `docs/local_data.md` walks through the data folder layout and the privacy rules.
 
+### What lands in the output folder
+
+Every run keeps the output folder in one predictable shape (the default is `out/`):
+
+```text
+out/
+├── start_here.html          open this first: the plain-English summary page
+├── README.txt               a short plain-text map of this folder
+├── portfolio/               everything for the whole portfolio
+│   ├── portfolio_summary.xlsx
+│   ├── portfolio_baseline_kpis.xlsx
+│   └── csv/                 portfolio_summary.csv, portfolio_totals_by_currency.csv
+├── <property>/              one folder per property (for example property-a/)
+│   ├── <property>_model.xlsx    the full model workbook (all schedules)
+│   ├── csv/                     monthly schedule, bank check, daily events, tax by year/audit
+│   └── baseline/                the frozen contract-only baseline
+│       ├── baseline_kpis.xlsx
+│       ├── baseline.effective.inputs.yaml
+│       └── csv/                 baseline_monthly.csv, baseline_reconcile.csv, baseline_events_daily.csv
+└── runs/                    one folder per run (history; safe to ignore)
+```
+
+The first pipeline run after upgrading also deletes the old flat copies (`out/portfolio_summary.xlsx`,
+`out/csv/`, `out/<property>/baseline_kpis.xlsx` and the old baseline CSVs beside the model CSVs), so
+the folder is left with one copy of each report. File names and numbers are unchanged.
+
 ### Option A: setup tool (recommended)
 
 ```powershell
@@ -290,7 +316,7 @@ Use `--only "Property Name"` to run a single entry from the portfolio file.
 
 The runner also writes `out/start_here.html`: one plain-English page with a card per property (what you still owe, what it is worth, loan compared to value, monthly payment, payoff date, the bank check and the overpayment-limit check), per-currency totals, and links to the workbook and CSVs. It works offline in any browser, light or dark. Open it with `python -m mortflow open` (or double-click `run.bat` and choose 3).
 
-The runner discovers properties from `portfolio.yaml` alone, so enabling, disabling, or adding a property is a config-only change with no code edit. Each property keeps its own currency: the rollup writes `portfolio_totals_by_currency.csv` (and a matching workbook sheet) that totals value per currency and never sums a non-euro property, such as a PKR-denominated one, into the euro aggregate.
+The runner discovers properties from `portfolio.yaml` alone, so enabling, disabling, or adding a property is a config-only change with no code edit. Each property keeps its own currency: the rollup writes `portfolio_totals_by_currency.csv` (and a matching workbook sheet) that totals value per currency and never sums a non-euro property, such as a PKR-denominated one, into the euro aggregate. Portfolio-wide files land under `out/portfolio/` (workbook at its root, CSVs in `portfolio/csv/`), and the runner also rewrites `out/README.txt`, a plain map of the output folder.
 
 ### Baseline builder
 
@@ -300,7 +326,7 @@ Baselines strip user overlays (recurring overpays, lump sums, merge-extra behavi
 python -m tools.baseline --portfolio data/portfolio.yaml --out out/baseline --strict-baseline
 ```
 
-For ad-hoc runs you can also call `tools.baseline` with `--inputs`/`--actuals`. The baseline folder contains `baseline_monthly.csv`, `baseline_reconcile.csv`, `baseline_events_daily.csv`, and `baseline_kpis.xlsx` per property, plus a portfolio KPI workbook when you run in batch mode.
+For ad-hoc runs you can also call `tools.baseline` with `--inputs`/`--actuals`. Each property's frozen baseline lands in its own `baseline/` folder beside the model outputs: `out/<property>/baseline/` holds `baseline_kpis.xlsx`, the effective-inputs YAML and `csv/baseline_monthly.csv`, `baseline_reconcile.csv`, `baseline_events_daily.csv`. Running in batch mode also writes the portfolio KPI workbook to `out/portfolio/portfolio_baseline_kpis.xlsx`.
 
 ### Whole pipeline (baseline + portfolio + run record)
 
@@ -393,7 +419,7 @@ The occupancy ratio comes from the tenancy dates (days let, plus gaps between te
 | v2.2.0 | 2026-07-17 | Overpayment cap (compute and flag). The BOI voluntary-overpayment allowance is now computed in real euros per property (max(10% of the monthly instalment, EUR 65 floor), resolved from the effective-dated lender profile) and emitted as the additive `overpayment_cap_allowance_eur` monthly column. Three further additive columns report the per-payment headroom, an ok / approaching / breached flag (amber trip point at 90% of the allowance, a single named constant), and a context-only lifetime cumulative. The allowance, headroom, and flag are surfaced on the per-property Summary sheet and the portfolio rollup. Engine maths byte-identical to v2.1.0: only additive columns and presentation rows changed; golden masters re-baselined once for the new column set. Tests: 171 passed, 4 skipped. Rollback v2.1.0. |
 
 
-**Since v2.2.0 (on `main`, unreleased):** `python -m tools.setup_local` plus `docs/local_data.md` and the gitignored `data/` default; baseline runs now apply the lender profile (five baseline fixtures re-baselined, `tools/rebaseline_golden.py` added); test discovery pinned to `data_sample/`; ruff config and a GitHub Actions workflow; refreshed stale doc status; engine modules reorganised (schema, monthly assembly and CLI split behind unchanged import paths, phase history moved to `docs/refactor_history.md`) with no change to any figure, column, file name or fixture and `run_engine` roughly nine times faster on the sample, plus a dev-only timing probe `tools/bench_engine.py`; the public-repo privacy scrub and audit (`docs/privacy.md`, `python -m tools.audit_public`); and the inputs reference plus preflight checker (`docs/inputs.md`, `python -m tools.doctor`); and the unified `python -m mortflow` command with `new-property` scaffolding + `templates/`, config-driven defaults for every tool, and a shared `bootstrap.bat`; and the Phase 3 schema hardening: one shared key registry (`src/engine/schema_keys.py`) used by both the loader and doctor, fail-fast unknown keys, deprecation warnings on retired legacy keys, and the bundled samples/templates scrubbed of inert and retired keys (the 2 `baseline.effective.inputs.yaml` fixtures re-baselined, no numeric output changed); plus a README "what data you bring" table and `doctor` warnings for unfilled TODO placeholders; the UX and speed pass: one-page plain-English results summary `out/start_here.html` (offline, light/dark, `docs/HTML_DESIGN_CONTRACT.md`), `mortflow open`, a numbered `run.bat` menu, plain-English error stops, the yellow-cell Excel input workbook (`mortflow workbook template|import`, auto-imported by `run`), lazy engine imports (`check` 1.8s -> 0.3s), an in-process portfolio runner, a cached pip install in `bootstrap.bat`, and the local one-window app (`python -m mortflow app`: stdlib server on 127.0.0.1 plus one self-contained page with folder setup, workbook helper, check, run and embedded results; `run.bat` menu option 5); and the appification pass: app-window launch (Edge/Chrome/Opera `--app`, fallback to the default browser), background run job with a live stage trail, elapsed time and Stop run, `Files and schedules` list per property with Open / Copy path / Show in folder, a `Workbook changed` status, and the paper-and-ink app shell (`docs/APP_DESIGN_NOTES.md`). Rollback reference remains `v2.2.0`.
+**Since v2.2.0 (on `main`, unreleased):** `python -m tools.setup_local` plus `docs/local_data.md` and the gitignored `data/` default; baseline runs now apply the lender profile (five baseline fixtures re-baselined, `tools/rebaseline_golden.py` added); test discovery pinned to `data_sample/`; ruff config and a GitHub Actions workflow; refreshed stale doc status; engine modules reorganised (schema, monthly assembly and CLI split behind unchanged import paths, phase history moved to `docs/refactor_history.md`) with no change to any figure, column, file name or fixture and `run_engine` roughly nine times faster on the sample, plus a dev-only timing probe `tools/bench_engine.py`; the public-repo privacy scrub and audit (`docs/privacy.md`, `python -m tools.audit_public`); and the inputs reference plus preflight checker (`docs/inputs.md`, `python -m tools.doctor`); and the unified `python -m mortflow` command with `new-property` scaffolding + `templates/`, config-driven defaults for every tool, and a shared `bootstrap.bat`; and the Phase 3 schema hardening: one shared key registry (`src/engine/schema_keys.py`) used by both the loader and doctor, fail-fast unknown keys, deprecation warnings on retired legacy keys, and the bundled samples/templates scrubbed of inert and retired keys (the 2 `baseline.effective.inputs.yaml` fixtures re-baselined, no numeric output changed); plus a README "what data you bring" table and `doctor` warnings for unfilled TODO placeholders; the UX and speed pass: one-page plain-English results summary `out/start_here.html` (offline, light/dark, `docs/HTML_DESIGN_CONTRACT.md`), `mortflow open`, a numbered `run.bat` menu, plain-English error stops, the yellow-cell Excel input workbook (`mortflow workbook template|import`, auto-imported by `run`), lazy engine imports (`check` 1.8s -> 0.3s), an in-process portfolio runner, a cached pip install in `bootstrap.bat`, and the local one-window app (`python -m mortflow app`: stdlib server on 127.0.0.1 plus one self-contained page with folder setup, workbook helper, check, run and embedded results; `run.bat` menu option 5); and the appification pass: app-window launch (Edge/Chrome/Opera `--app`, fallback to the default browser), background run job with a live stage trail, elapsed time and Stop run, `Files and schedules` list per property with Open / Copy path / Show in folder, a `Workbook changed` status, and the paper-and-ink app shell (`docs/APP_DESIGN_NOTES.md`); and the output-folder pass: portfolio-wide reports grouped under `out/portfolio/`, each property's frozen baseline moved to `out/<property>/baseline/`, a plain-English `out/README.txt` folder map, and automatic removal of the old flat copies on the next run (no number, file name or column changed). Rollback reference remains `v2.2.0`.
 
 ---
 

@@ -49,6 +49,15 @@ _SOURCE_CLI = "CLI argument"
 _SOURCE_ENV = "environment variable"
 _SOURCE_LOCAL = "paths.local.yaml"
 
+# Output-tree layout names. Shared so the tools that write the output folder and
+# the tools that list or test it agree on one shape. The summary page
+# (start_here.html) and the run history (runs/) keep their fixed names; the
+# portfolio-wide reports live under PORTFOLIO_OUT_DIRNAME, and each property's
+# frozen baseline lives under BASELINE_DIRNAME beside its model workbook and
+# csv/ schedules.
+PORTFOLIO_OUT_DIRNAME = "portfolio"
+BASELINE_DIRNAME = "baseline"
+
 
 def _repo_root() -> Path:
     """Return the repository root as an absolute path.

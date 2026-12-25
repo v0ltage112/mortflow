@@ -60,7 +60,7 @@ def rollup(sample_pipeline_out) -> RollupResult:
     reads the rollup that run already wrote instead of launching its own. The
     bundled portfolio enables Property A and Property C.
     """
-    csv_dir = sample_pipeline_out / "csv"
+    csv_dir = sample_pipeline_out / "portfolio" / "csv"
     summary = pd.read_csv(csv_dir / "portfolio_summary.csv")
     totals = pd.read_csv(csv_dir / "portfolio_totals_by_currency.csv")
     return RollupResult(summary=summary, totals_by_currency=totals)

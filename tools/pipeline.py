@@ -41,8 +41,14 @@ from typing import Dict, List, Optional, Tuple
 
 from src.engine.helpers import slugify
 from src.engine.kinds import is_valuation_only_entry
-from src.paths import resolve_data_dir, resolve_out_dir, resolve_relative
-from src.runlog import RUNS_DIRNAME, RunRecorder, file_records, utc_now
+from src.paths import (
+    BASELINE_DIRNAME,
+    PORTFOLIO_OUT_DIRNAME,
+    resolve_data_dir,
+    resolve_out_dir,
+    resolve_relative,
+)
+from src.runlog import RunRecorder, file_records, utc_now
 from tools.portfolio import load_portfolio, order_portfolio_entries
 
 
@@ -172,33 +178,40 @@ def format_plan(portfolio_path: Path, out_root: Path, stages: List[StageCommand]
 def stage_outputs(out_root: Path, stage_key: str, slugs: List[str]) -> List[Path]:
     """Return the files a stage owns once it has run (sorted, deduplicated).
 
-    Finance note: the baseline stage owns every ``baseline*`` file (the frozen
-    contract-only schedule, its KPI workbook and the effective inputs) and the
-    top-level baseline KPI workbook. The portfolio stage owns every other file
-    under each property folder, plus the portfolio summary workbook and CSVs.
-    The run record lives under ``runs/`` and is never counted as stage output.
+    Finance note: the baseline stage owns each property's ``baseline/`` folder
+    (the frozen contract-only schedule, its KPI workbook and the effective
+    inputs) plus ``portfolio/portfolio_baseline_kpis.xlsx``. The portfolio stage
+    owns every other file under each property folder, plus the portfolio reports
+    under ``portfolio/``, ``start_here.html`` and ``README.txt``. The run record
+    lives under ``runs/`` and is never counted as stage output.
     """
     files: List[Path] = []
+    portfolio_root = out_root / PORTFOLIO_OUT_DIRNAME
     if stage_key == "baseline":
         for slug in slugs:
-            folder = out_root / slug
+            folder = out_root / slug / BASELINE_DIRNAME
             if folder.is_dir():
-                files += [p for p in folder.rglob("baseline*") if p.is_file()]
-        files += [p for p in out_root.glob("portfolio_baseline_kpis.xlsx") if p.is_file()]
+                files += [p for p in folder.rglob("*") if p.is_file()]
+        files += [
+            p for p in portfolio_root.glob("portfolio_baseline_kpis.xlsx")
+            if p.is_file()
+        ]
     else:
         for slug in slugs:
             folder = out_root / slug
             if folder.is_dir():
                 files += [
                     p for p in folder.rglob("*")
-                    if p.is_file() and not p.name.startswith("baseline")
+                    if p.is_file()
+                    and BASELINE_DIRNAME not in p.relative_to(folder).parts
                 ]
-        files += [p for p in out_root.glob("portfolio_summary.xlsx") if p.is_file()]
+        files += [p for p in portfolio_root.glob("portfolio_summary.xlsx") if p.is_file()]
         for name in ("portfolio_summary.csv", "portfolio_totals_by_currency.csv"):
-            files += [
-                p for p in out_root.rglob(name)
-                if p.is_file() and RUNS_DIRNAME not in p.parts
-            ]
+            files += [p for p in portfolio_root.rglob(name) if p.is_file()]
+        for name in ("start_here.html", "README.txt"):
+            target = out_root / name
+            if target.is_file():
+                files.append(target)
     return sorted(set(files))
 
 
