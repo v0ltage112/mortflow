@@ -44,6 +44,7 @@ from src.engine.report import format_columns
 # Output root and per-property paths come from the config layer instead of
 # being assumed relative to the current working directory.
 from src.paths import resolve_data_dir, resolve_out_dir, resolve_relative
+from tools.summary_page import write_summary_page
 
 # Default CSV sub-folder for the top-level portfolio rollup.
 DEFAULT_CSV_SUBDIR = "csv"
@@ -593,6 +594,64 @@ def _valuation_summary_row(
     return _finalize_currency_fields(row, currency)
 
 
+# ---- Plain-English summary page data -----------------------------------------
+
+def _page_links(out_root: Path, out_dir: Path, csv_dir: Path, workbook_name: str,
+                is_mortgage: bool, tax_enabled: bool) -> List[Dict[str, str]]:
+    """Return the workbook and CSV links shown on a property's HTML card."""
+    def _rel(path: Path) -> str:
+        try:
+            return path.resolve().relative_to(out_root.resolve()).as_posix()
+        except ValueError:
+            return path.name
+
+    links: List[Dict[str, str]] = []
+    workbook = out_dir / workbook_name
+    if workbook.is_file():
+        links.append({"label": "Open the Excel workbook", "href": _rel(workbook)})
+    if is_mortgage:
+        for label, name in (("Monthly table (CSV)", "schedule_monthly.csv"),
+                            ("Bank comparison (CSV)", "reconcile.csv")):
+            target = csv_dir / name
+            if target.is_file():
+                links.append({"label": label, "href": _rel(target)})
+        if tax_enabled and (csv_dir / "tax_year.csv").is_file():
+            links.append({"label": "Tax by year (CSV)", "href": _rel(csv_dir / "tax_year.csv")})
+    else:
+        valuation = csv_dir / "valuation_schedule.csv"
+        if valuation.is_file():
+            links.append({"label": "Value over time (CSV)", "href": _rel(valuation)})
+    return links
+
+
+def _workbook_name(out_dir: Path, slug: str) -> str:
+    """Return the per-property workbook name (first *_model.xlsx, else a default)."""
+    models = sorted(out_dir.glob("*_model.xlsx"))
+    return models[0].name if models else f"{slug}_model.xlsx"
+
+
+def _bank_check_for(csv_dir: Path, tolerance: float) -> Dict:
+    """Summarise the model-vs-bank reconcile gap for the plain-English page."""
+    rec_path = csv_dir / "reconcile.csv"
+    if not rec_path.exists():
+        return {"status": "none"}
+    try:
+        rec = pd.read_csv(rec_path)
+    except Exception:
+        return {"status": "none"}
+    if "diff_model_minus_bank" not in rec.columns:
+        return {"status": "none"}
+    diffs = pd.to_numeric(rec["diff_model_minus_bank"], errors="coerce").dropna().abs()
+    if diffs.empty:
+        return {"status": "none"}
+    worst = float(diffs.max())
+    return {
+        "status": "ok" if worst <= float(tolerance) + 1e-9 else "check",
+        "worst": worst,
+        "tolerance": float(tolerance),
+    }
+
+
 # ---- Main --------------------------------------------------------------------
 
 def main(argv=None):
@@ -633,6 +692,7 @@ def main(argv=None):
     out_root.mkdir(parents=True, exist_ok=True)
 
     rows: List[Dict] = []
+    page_entries: List[Dict] = []
     for p in props:
         if not p.get("enabled", False):
             continue
@@ -661,7 +721,21 @@ def main(argv=None):
             # Determinism (BACKLOG-001): the as-of date comes from the property's
             # own config, not the wall clock, so the rollup is reproducible.
             val_as_of = _derive_valuation_as_of(inputs_path, raw_cfg)
-            rows.append(_valuation_summary_row(csv_dir, name, kind, tax_enabled, currency, val_as_of))
+            row = _valuation_summary_row(csv_dir, name, kind, tax_enabled, currency, val_as_of)
+            rows.append(row)
+            page_entries.append({
+                "name": name,
+                "kind": kind,
+                "currency": currency,
+                "as_of": row.get("as_of_date"),
+                "is_mortgage": False,
+                "native_value": row.get("native_value"),
+                "tax_enabled": tax_enabled,
+                "links": _page_links(
+                    out_root, out_dir, csv_dir,
+                    _workbook_name(out_dir, slug), False, tax_enabled,
+                ),
+            })
             continue
 
         actuals_path = resolve_relative(portfolio_path, p["actuals"])
@@ -678,12 +752,34 @@ def main(argv=None):
         )
         events = pd.read_csv(events_csv, parse_dates=["date"]) if events_csv.exists() else pd.DataFrame()
 
-        rows.append(
-            _mortgage_summary_row(
-                monthly, events, prop_inputs, csv_dir, inputs_path, name, kind, tax_enabled, currency,
-                raw_cfg=raw_cfg,
-            )
+        row = _mortgage_summary_row(
+            monthly, events, prop_inputs, csv_dir, inputs_path, name, kind, tax_enabled, currency,
+            raw_cfg=raw_cfg,
         )
+        rows.append(row)
+        page_entries.append({
+            "name": name,
+            "kind": kind,
+            "currency": currency,
+            "as_of": row.get("as_of_date"),
+            "is_mortgage": True,
+            "current_balance": row.get("current_balance"),
+            "native_value": row.get("native_value"),
+            "ltv": row.get("ltv"),
+            "contractual_payment": row.get("contractual_payment"),
+            "current_overpayment": row.get("current_overpayment"),
+            "payoff_date": row.get("payoff_date"),
+            "current_year_interest": row.get("current_year_interest"),
+            "tax_deductible_interest": row.get("tax_deductible_interest"),
+            "tax_enabled": tax_enabled,
+            "cap_flag": row.get("overpayment_cap_flag"),
+            "cap_headroom": row.get("overpayment_cap_headroom"),
+            "bank_check": _bank_check_for(csv_dir, prop_inputs.reconcile_ok_abs_eur),
+            "links": _page_links(
+                out_root, out_dir, csv_dir,
+                _workbook_name(out_dir, slug), True, tax_enabled,
+            ),
+        })
 
     if rows:
         df = pd.DataFrame(rows)
@@ -701,6 +797,9 @@ def main(argv=None):
         totals.to_csv(rollup_csv_dir / "portfolio_totals_by_currency.csv", index=False)
 
         write_summary_xlsx(df, out_root / "portfolio_summary.xlsx", totals=totals)
+
+        page = write_summary_page(out_root, page_entries, totals)
+        print(f"[tools.portfolio] summary page: {page}")
 
         summary_line = ", ".join(f"{r.currency} ({r.property_count})" for r in totals.itertuples())
         print(f"[tools.portfolio] currency totals: {summary_line}")
