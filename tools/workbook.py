@@ -778,11 +778,12 @@ def compile_workbook(xlsx_path: Path, data_dir: Path) -> Dict[str, int]:
         portfolio_props.append(entry)
         counts["contracts"] += item["contract_count"]
         if item["tax"]:
+            # Always write the tenancy file for a tax-on property: an empty list
+            # keeps the run going and the doctor warns that no tenancies exist.
             trows = grouped["Tenancy"].get(item["name"], [])
-            if trows:
-                counts["tenancy_rows"] += _write_tenancy(
-                    folder_dir / "tenancy.local.yaml", trows
-                )
+            counts["tenancy_rows"] += _write_tenancy(
+                folder_dir / "tenancy.local.yaml", trows
+            )
 
     counts["lender_files"] = _write_lenders(data_dir / "lenders", lender_rows)
     sample_lender = data_dir / "lenders" / "sample_lender.yaml"

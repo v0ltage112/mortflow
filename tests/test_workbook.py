@@ -150,6 +150,21 @@ def test_missing_required_field_names_the_row_and_property(tmp_path):
     assert "Drawdown date" in message
 
 
+def test_tax_on_with_no_tenancy_rows_writes_an_empty_tenancy_file(tmp_path):
+    """A tax-on property with no Tenancy rows still gets an (empty) tenancy file."""
+    xlsx = _filled_workbook(tmp_path)
+    wb = load_workbook(xlsx)
+    for col in range(1, 13):
+        wb["Tenancy"].cell(row=2, column=col).value = None
+    wb.save(xlsx)
+    data = tmp_path / "data"
+    counts = workbook.compile_workbook(xlsx, data)
+    assert counts["tenancy_rows"] == 0
+    tenancy_file = data / "test-flat" / "tenancy.local.yaml"
+    assert tenancy_file.is_file()
+    assert "tenancies: []" in tenancy_file.read_text(encoding="utf-8")
+
+
 def test_unknown_property_reference_is_rejected(tmp_path):
     """A row for a property not listed on Properties is a clear error."""
     xlsx = _filled_workbook(tmp_path)
