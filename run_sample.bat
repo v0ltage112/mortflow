@@ -8,7 +8,7 @@ REM For runs on your own data, use run.bat instead.
 REM ---------------------------------------------------------------
 cd /d "%~dp0"
 
-REM Shared bootstrap: venv, Python >= 3.11 check, pip install (see bootstrap.bat).
+REM Shared bootstrap: venv, Python >= 3.11 check and pip install when needed.
 call "%~dp0bootstrap.bat" || goto :err
 
 REM --- Force the data dir to the bundled sample folder.
@@ -24,6 +24,7 @@ python -m mortflow run --portfolio "%DATA_DIR%\portfolio.yaml" --out "%OUT_DIR%"
 
 echo.
 echo Sample run complete.  Outputs in: "%OUT_DIR%"
+if exist "%OUT_DIR%\start_here.html" start "" "%OUT_DIR%\start_here.html"
 pause
 exit /b 0
 

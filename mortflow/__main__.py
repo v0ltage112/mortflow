@@ -32,6 +32,7 @@ _COMMANDS: Dict[str, Tuple[str, str]] = {
     "new-property": ("tools.new_property", "Scaffold a new property folder and portfolio entry"),
     "baseline": ("tools.baseline", "Build contract-only baseline schedules"),
     "run": ("tools.pipeline", "Run the whole pipeline (baseline, portfolio, run record)"),
+    "open": ("tools.open_results", "Open the latest results page (start_here.html)"),
     "audit": ("tools.audit_public", "Audit tracked files for private paths and identifiers"),
 }
 
@@ -63,9 +64,24 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
 
     module_name, _description = _COMMANDS[command]
     module = importlib.import_module(module_name)
-    result = module.main(args[1:])
+    try:
+        result = module.main(args[1:])
+    except (ValueError, FileNotFoundError, KeyError) as exc:
+        # Friendly edge: a config problem should read as a sentence, not a
+        # Python traceback, and point at the one command that lists the fixes.
+        print(f"[mortflow] {command} could not finish: {exc}", file=sys.stderr)
+        print("[mortflow] run  python -m mortflow check  to list what to fix.", file=sys.stderr)
+        return 1
     # Tools return an exit code (or None); normalise so an exit code survives.
-    return int(result) if isinstance(result, int) else 0
+    code = int(result) if isinstance(result, int) else 0
+    if command == "run" and code == 0:
+        from src.paths import resolve_out_dir
+
+        page = resolve_out_dir() / "start_here.html"
+        if page.is_file():
+            print(f"[mortflow] plain-English summary: {page}")
+            print("[mortflow] open it with: python -m mortflow open")
+    return code
 
 
 if __name__ == "__main__":

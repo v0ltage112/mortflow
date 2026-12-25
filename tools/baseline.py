@@ -82,6 +82,16 @@ def _is_valuation_only(p: dict) -> bool:
     return is_valuation_only_entry(p)
 
 
+def _friendly_stop(name: str, exc: Exception) -> None:
+    """Print a plain-English failure line for one property and stop cleanly."""
+    print(f"[baseline] '{name}' could not be built: {exc}", file=sys.stderr)
+    print(
+        "[baseline] run  python -m mortflow check  to list what to fix, then run again.",
+        file=sys.stderr,
+    )
+    raise SystemExit(1)
+
+
 def _sanitize_for_strict_baseline(cfg: dict) -> dict:
     """
     Return a deep-copied inputs dict with every voluntary-overpayment overlay
@@ -248,7 +258,10 @@ def main(argv=None):
             # (cp1252) cannot encode a non-ASCII character and the print would
             # crash the run with UnicodeEncodeError.
             print(f"[baseline] Building {'STRICT ' if args.strict_baseline else ''}baseline -> {name} ({kind})")
-            k = _run_single(in_path, ac_path, out_dir, strict_baseline=args.strict_baseline)
+            try:
+                k = _run_single(in_path, ac_path, out_dir, strict_baseline=args.strict_baseline)
+            except (ValueError, FileNotFoundError) as exc:
+                _friendly_stop(name, exc)
             rows.append({"property_name": name, "property_kind": kind} | k)
 
         # Portfolio-level sheet for quick comparison
@@ -263,7 +276,10 @@ def main(argv=None):
     out_dir = out_root / _slug(args.inputs.parent.name)
     # Plain ASCII arrow: see the comment on the batch-mode line above.
     print(f"[baseline] Building {'STRICT ' if args.strict_baseline else ''}baseline (single) -> {out_dir}")
-    _run_single(args.inputs, args.actuals, out_dir, strict_baseline=args.strict_baseline)
+    try:
+        _run_single(args.inputs, args.actuals, out_dir, strict_baseline=args.strict_baseline)
+    except (ValueError, FileNotFoundError) as exc:
+        _friendly_stop(str(args.inputs), exc)
     print(f"Wrote outputs to: {out_dir}")
 
 

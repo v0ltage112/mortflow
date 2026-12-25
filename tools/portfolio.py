@@ -22,6 +22,7 @@ modelled figure.
 from __future__ import annotations
 import argparse
 import datetime as _dt
+import sys
 from pathlib import Path
 from typing import Dict, List, Optional
 import pandas as pd
@@ -145,6 +146,16 @@ def run_engine_cli(inputs_path: Path, actuals_path: Optional[Path], out_dir: Pat
     """
     out_dir.mkdir(parents=True, exist_ok=True)
     run_property(inputs_path, actuals_path, out_dir)
+
+
+def _friendly_stop(name: str, exc: Exception) -> None:
+    """Print a plain-English failure line for one property and stop cleanly."""
+    print(f"[portfolio] '{name}' could not run: {exc}", file=sys.stderr)
+    print(
+        "[portfolio] run  python -m mortflow check  to list what to fix, then run again.",
+        file=sys.stderr,
+    )
+    raise SystemExit(1)
 
 
 # ---- Shared coercion helpers -------------------------------------------------
@@ -704,7 +715,10 @@ def main(argv=None):
         slug = p.get("out_dir") or slugify(name)
         out_dir = out_root / slug
 
-        prop_inputs, raw_cfg = load_inputs_with_raw(inputs_path)
+        try:
+            prop_inputs, raw_cfg = load_inputs_with_raw(inputs_path)
+        except (ValueError, FileNotFoundError) as exc:
+            _friendly_stop(name, exc)
         # One source of truth: when the portfolio entry omits kind or tax, take
         # them from the inputs meta block instead of defaulting to blank/false.
         if prop_inputs.meta is not None:
@@ -717,7 +731,10 @@ def main(argv=None):
         currency = prop_inputs.output.currency
 
         if _is_valuation_only(p):
-            run_engine_cli(inputs_path, None, out_dir)
+            try:
+                run_engine_cli(inputs_path, None, out_dir)
+            except (ValueError, FileNotFoundError) as exc:
+                _friendly_stop(name, exc)
             # Determinism (BACKLOG-001): the as-of date comes from the property's
             # own config, not the wall clock, so the rollup is reproducible.
             val_as_of = _derive_valuation_as_of(inputs_path, raw_cfg)
@@ -740,7 +757,10 @@ def main(argv=None):
 
         actuals_path = resolve_relative(portfolio_path, p["actuals"])
 
-        run_engine_cli(inputs_path, actuals_path, out_dir)
+        try:
+            run_engine_cli(inputs_path, actuals_path, out_dir)
+        except (ValueError, FileNotFoundError) as exc:
+            _friendly_stop(name, exc)
 
         monthly_csv = csv_dir / "schedule_monthly.csv"
         events_csv = csv_dir / "events_daily.csv"
